@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-01)
+
+What is not protected, hosts losing paths, certificates and a digest. The
+arrays are read for volumes and groups outside the protection a site
+expects, for hosts whose paths degrade, for certificates near expiry,
+failing KMIP servers and missing alert watchers, and a burst of
+notifications becomes one digest per array. Event text is plain text from
+the source to the record, and GitHub Actions publishes the
+decision-environment image.
+
+Upgrading from 0.4.2, in this order: sync both platform projects; rebuild
+the decision environment and load it, or set `aap_eda_de_registry` to pull
+the published image (aap/README.md); add the new variables from
+`vars/example.yml` to the site file (`protection_*`, `certificate_*`,
+`alert_watchers_required`, `baseline_alert_watchers_csv`, `digest_*`); run
+`aap/seed.yml` again for the digest template, its schedule and the
+platform token credential; recreate the activations with
+`tools/activation_audit.py --recreate`; standalone, run `make collection`
+before any rulebook restarts.
 
 - `replicate_now.yml` reads the protection group before it snapshots and
   requests nothing for a group with no volumes, which the array refuses to
@@ -62,7 +80,6 @@
   the capacity playbooks' name guards match the whole name. Run
   `make collection` or use the rebuilt decision environment image before
   any rulebook restarts.
-
 - `tools/activation_restart.py` keeps watching the activations for ten
   minutes after the EDA API answers (`--watch-minutes`) and restarts
   whatever is not running, with `--passes` bounding the restarts tried per
