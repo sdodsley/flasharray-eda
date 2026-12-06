@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0.0",
   "name": "FlashArray - DR failover test",
-  "description": "An operator asks for a DR failover test of one ActiveDR pod. The request is logged, a human approves the promotion, the replica link's target pod is promoted on the target array (its volumes become writable there, the source keeps serving production) and the outcome is logged with the states before and after and the AAP job link. The application test then runs outside the workflow; a second approval reverts it, demoting the pod again (after eradicating the undo-demote pod an earlier demotion left, so a test can be repeated inside the array's eradication delay), which discards every write made during the test, and the outcome is logged. A rejection of either approval is logged; a rejected or expired revert leaves the pod promoted and says so at critical severity, because the replica is then no longer tracking its source until someone demotes it.",
+  "description": "An operator asks for a DR failover test of one ActiveDR pod. The request is logged, a human approves the promotion, the replica link's target pod is promoted on the target array (its volumes become writable there, the source keeps serving production) and the outcome is logged with the states before and after and the AAP job link. The application test then runs outside the workflow; a second approval reverts it, demoting the pod again (after eradicating the undo-demote pod an earlier demotion left, so a test can be repeated inside the array's eradication delay), which discards every write made during the test, and the outcome is logged. A rejection of either approval is logged; a rejected revert leaves the pod promoted and says so at critical severity, because the replica is then no longer tracking its source until someone demotes it. An expired approval leaves the same state and ends the execution without that notification.",
   "triggers": [
     {
       "id": "failover_test_request",
@@ -143,7 +143,7 @@
         "credential_id": "REPLACE_AT_SYNC",
         "extra_vars": {
           "severity": "info",
-          "subject": "DR failover test of pod ${trigger.pod} on ${trigger.target_array} rejected or expired; nothing changed",
+          "subject": "DR failover test of pod ${trigger.pod} on ${trigger.target_array} rejected; nothing changed",
           "detail": "The promotion approval was rejected or timed out after 24 hours. The pod is untouched. Raise a new request if the test is still wanted.",
           "target_array": "${trigger.target_array}"
         }

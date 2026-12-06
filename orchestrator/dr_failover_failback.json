@@ -1,7 +1,7 @@
 {
   "schema_version": "2.0.0",
   "name": "FlashArray - DR failover and failback",
-  "description": "A planned ActiveDR switchover behind two approvals. An operator names the link's source side (the array and pod serving production) and its target side. After the first approval the source pod is demoted with quiesce and the target pod promoted once the link reports the copy complete, so the link reverses and the target serves production; the outcome is logged with both pods' states and the link's new direction. Production hosts are moved outside the workflow. After the second approval the same move runs the other way, and the link is back where it started. A rejected or expired failover changes nothing; a rejected or expired failback leaves production on the target side and says so at critical severity.",
+  "description": "A planned ActiveDR switchover behind two approvals. An operator names the link's source side (the array and pod serving production) and its target side. After the first approval the source pod is demoted with quiesce and the target pod promoted once the link reports the copy complete, so the link reverses and the target serves production; the outcome is logged with both pods' states and the link's new direction. Production hosts are moved outside the workflow. After the second approval the same move runs the other way, and the link is back where it started. A rejected failover changes nothing; a rejected failback leaves production on the target side and says so at critical severity. An expired approval leaves the same state and ends the execution without that notification.",
   "triggers": [
     {
       "id": "switchover_request",
@@ -217,7 +217,7 @@
         "credential_id": "REPLACE_AT_SYNC",
         "extra_vars": {
           "severity": "info",
-          "subject": "DR failover of ${trigger.source_pod} on ${trigger.source_array} rejected or expired; nothing changed",
+          "subject": "DR failover of ${trigger.source_pod} on ${trigger.source_array} rejected; nothing changed",
           "detail": "The failover approval was rejected or timed out after 24 hours. Both pods are untouched. Raise a new request if the switchover is still wanted.",
           "target_array": "${trigger.source_array}"
         }

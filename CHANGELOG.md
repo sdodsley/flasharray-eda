@@ -14,6 +14,8 @@
 - The documentation was reviewed against the tree: long passages are
   split, repeated ones point to the file that owns the fact, and statements
   the code had outgrown are corrected.
+- The orchestrator definitions' rejection notices no longer say "or
+  expired": an expired approval ends the execution without reaching them.
 
 ## 0.5.0 (2026-12-01)
 

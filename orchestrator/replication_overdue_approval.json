@@ -103,7 +103,7 @@
         "credential_id": "REPLACE_AT_SYNC",
         "extra_vars": {
           "severity": "warning",
-          "subject": "Immediate replication of ${trigger.event.data.pgroup} on ${trigger.event.array} rejected or expired; nothing sent",
+          "subject": "Immediate replication of ${trigger.event.data.pgroup} on ${trigger.event.array} rejected; nothing sent",
           "detail": "The group stays on its schedule (every ${trigger.event.data.frequency_ms} ms, last completed ${trigger.event.data.since_last_completed_s} s before the event). Check the array connection and the target if it stays overdue.",
           "target_array": "${trigger.event.array}"
         }

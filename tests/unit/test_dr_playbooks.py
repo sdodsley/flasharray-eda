@@ -230,7 +230,7 @@ def test_failover_definition_matches_the_playbooks(repo_root):
         for job, key in ARTIFACT_REF.findall(json.dumps(node)):
             assert key in published[job], f"{node_id} reads {job}.artifacts.{key}"
     # the revert approval says that the test's writes are discarded, and a
-    # rejected or expired revert is a critical notification
+    # rejected revert is a critical notification
     assert "discarded" in nodes["approve_revert"]["parameters"]["prompt"]
     edges = {(e["from"], e.get("from_port")): e["to"] for e in doc["edges"]}
     rejected = nodes[edges[("approve_revert", "rejected")]]

@@ -87,7 +87,7 @@
         "credential_id": "REPLACE_AT_SYNC",
         "extra_vars": {
           "severity": "info",
-          "subject": "Protect now on ${trigger.array} rejected or expired; nothing changed",
+          "subject": "Protect now on ${trigger.array} rejected; nothing changed",
           "detail": "The approval was rejected or timed out after 24 hours. Raise a new request if the protection is still wanted.",
           "target_array": "${trigger.array}"
         }

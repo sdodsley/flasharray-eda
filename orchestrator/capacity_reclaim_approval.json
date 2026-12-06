@@ -118,7 +118,7 @@
         "credential_id": "REPLACE_AT_SYNC",
         "extra_vars": {
           "severity": "warning",
-          "subject": "Capacity request ${capacity_request.artifacts.request_id} on ${trigger.event.array} rejected or expired; nothing reclaimed",
+          "subject": "Capacity request ${capacity_request.artifacts.request_id} on ${trigger.event.array} rejected; nothing reclaimed",
           "detail": "${trigger.event.array} is at ${trigger.event.data.used_pct}% used and the ${capacity_request.artifacts.candidate_count} pending objects stay until the array's own eradication timer runs out. Capacity has to come from somewhere else.",
           "target_array": "${trigger.event.array}"
         }
