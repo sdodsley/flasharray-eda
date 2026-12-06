@@ -512,12 +512,13 @@ had already reached its restart ceiling as failed and does not restart
 it, and the restarts it does attempt can meet the websocket proxy before
 it is ready and fail as well. `tools/activation_restart.py` waits for the
 EDA API (`--wait-minutes`, default 10), then reads each activation named
-for a platform rulebook file and restarts every one that is not running,
-waiting for each to run before the next (`--restart-minutes`, default 6,
-`--attempts`, default 3), so the host sees no start storm; it reads the
-platform as the audit does (`AAP_HOSTNAME`, `AAP_TOKEN`,
+for a platform rulebook file and starts every enabled one that is not
+running, waiting for each to run before the next (`--restart-minutes`,
+default 6, `--attempts`, default 3), so the host sees no start storm; it
+reads the platform as the audit does (`AAP_HOSTNAME`, `AAP_TOKEN`,
 `AAP_VALIDATE_CERTS`, or `--url` and `--insecure`) and exits 1 when an
-activation would not start. A user unit ordered after the EDA and gateway
+activation would not start. An activation that is disabled is left alone
+and named in the summary. A user unit ordered after the EDA and gateway
 units runs it at boot:
 
     [Unit]
@@ -541,6 +542,50 @@ are in the system journal under the unit
 (`journalctl _SYSTEMD_USER_UNIT=<unit>.service`) and its exit status in
 `systemctl --user show <unit> -p ExecMainStatus`; the user's own journal
 may hold nothing.
+
+The tool starts an activation by disabling it and enabling it again, not
+with the restart action. The platform stops restarting an activation
+after five failed starts (`ACTIVATION_MAX_RESTARTS_ON_FAILURE`), and what
+it counts is not the restart count the API shows: a host reboot counts as
+a failed start for every activation, a start that succeeds does not give
+the allowance back, and the restart action leaves the count as it is.
+Enabling a disabled activation resets it. So an activation the tool
+started has its full allowance again, and one that came back without the
+tool keeps the count it had; `--reset` disables and enables every enabled
+activation, one at a time, whether it runs or not, for a platform that has
+been through several reboots.
+
+The platform's units have no order among themselves, so after a boot the
+activation workers start every activation before the websocket proxy
+accepts connections, and those first starts fail with a readiness timeout
+(each one spending part of the allowance above, and each running its
+rulebook long enough to act on what is open). A drop-in for the two
+activation worker units makes them wait for the websocket path:
+
+    # ~/.config/systemd/user/automation-eda-activation-worker-<n>.service.d/10-wait-for-websocket.conf
+    [Unit]
+    After=automation-eda-api.service automation-eda-daphne.service automation-eda-web.service
+    [Service]
+    ExecStartPre=/bin/sh -c 'for i in $$(seq 1 90); do c=$$(curl -sk -o /dev/null -m 5 -w "%%{http_code}" https://localhost:<EDA_PORT>/api/eda/ws/ansible-rulebook); case "$$c" in 000|502|503|504) sleep 2;; *) exit 0;; esac; done; exit 0'
+    TimeoutStartSec=300
+
+`<EDA_PORT>` is the port of `WEBSOCKET_BASE_URL` in the EDA settings (8445
+in a default install). The path answers 404 to a plain request once the
+websocket server is up and 502 before; the wait gives up after three
+minutes and lets the worker start.
+
+## Activation memory
+
+The EDA server gives every activation container 200 MB
+(`PODMAN_MEM_LIMIT`). On a host with many cores an ansible-rulebook
+process holds 150 to 190 MB of anonymous memory within an hour and the
+container starts to swap. The installer inventory raises the limit:
+
+    eda_extra_settings=[{"setting": "PODMAN_MEM_LIMIT", "value": "1g"}]
+
+An activation takes the new limit at its next start
+(`podman --remote inspect <container> --format '{{.HostConfig.Memory}}'`
+shows it).
 
 ## Verified on a platform
 

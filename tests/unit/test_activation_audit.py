@@ -307,8 +307,14 @@ class Handler(BaseHTTPRequestHandler):
                 store.detail_503_after_create = 0
             return self._send(201, created)
         if self.path.endswith("/disable/"):
+            aid = int(self.path.rsplit("/", 3)[-3])
+            store.disables.append(aid)
+            for a in store.activations:
+                if a["id"] == aid:
+                    a["is_enabled"] = False
+                    a["status"] = "stopped"
             return self._send(204, {})
-        if self.path.endswith("/restart/"):
+        if self.path.endswith("/enable/"):
             aid = int(self.path.rsplit("/", 3)[-3])
             for a in store.activations:
                 if a["id"] == aid:
@@ -328,8 +334,9 @@ class Handler(BaseHTTPRequestHandler):
                         outcome = "failed"
                     else:
                         outcome = "running"
-                    # the worker picks the restart up a little later: the next
+                    # the worker picks the start up a little later: the next
                     # `restart_lag` reads still show the old state and count
+                    a["is_enabled"] = True
                     a["_pending"] = (outcome, store.restart_lag)
                     return self._send(204, {})
             return self._send(404, {"detail": "not found"})
@@ -391,7 +398,8 @@ class Store:
         self.detail_503_after_create = 0  # ... armed by the next create
         self.detail_empty_ids = set()  # details answered 200 with no body, once
         self.status_503 = 0  # /status/ answered 503 (the API still starting)
-        self.restarts = []  # ids whose /restart/ was posted
+        self.restarts = []  # ids whose /enable/ was posted (a start by the tool)
+        self.disables = []  # ids whose /disable/ was posted
         self.restart_fail_first = False  # a restart leaves the activation failed once
         self.restart_failed_once = set()
         self.restart_never = set()  # ids whose restart never comes up
@@ -1054,7 +1062,81 @@ def test_restart_waits_for_an_activation_already_starting(
     assert code == 0
     assert store.restarts == []  # waited, never posted
     assert "is starting; waiting for it" in out.out
-    assert "0 running, 1 restarted, 0 failed" in out.err
+    # it came up without a start from the tool: running, not restarted
+    assert "1 running, 0 restarted, 0 failed" in out.err
+
+
+def test_restart_starts_by_disabling_then_enabling(
+    restart_tool, store, capsys, monkeypatch
+):
+    """The enable of a disabled activation is what gives it its allowance of
+    failed starts back; the restart action is never used."""
+    store.activations = [
+        _activation(8, "FlashArray rulebook - capacity", {}, status="failed"),
+    ]
+    code = restart_tool.main(_restart_env(restart_tool, store, monkeypatch))
+    assert code == 0
+    posts = [path for method, path in store.calls if method == "POST"]
+    assert posts == [
+        "/api/eda/v1/activations/8/disable/",
+        "/api/eda/v1/activations/8/enable/",
+    ]
+    assert store.activations[0]["is_enabled"] is True
+    assert "0 running, 1 restarted, 0 failed" in capsys.readouterr().err
+
+
+def test_restart_leaves_a_disabled_activation_alone(
+    restart_tool, store, capsys, monkeypatch
+):
+    store.activations = [
+        _activation(7, "FlashArray rulebook - alerts", {}),
+        _activation(
+            8, "FlashArray rulebook - capacity", {}, enabled=False, status="stopped"
+        ),
+    ]
+    code = restart_tool.main(_restart_env(restart_tool, store, monkeypatch))
+    out = capsys.readouterr()
+    assert code == 0
+    assert store.restarts == [] and store.disables == []
+    assert "disabled, left alone: FlashArray rulebook - capacity" in out.out
+    assert "1 running, 0 restarted, 0 failed, 1 disabled" in out.err
+
+
+def test_reset_cycles_every_enabled_activation_and_only_those(
+    restart_tool, store, capsys, monkeypatch
+):
+    store.activations = [
+        _activation(7, "FlashArray rulebook - alerts", {}),
+        _activation(8, "FlashArray rulebook - capacity", {}, status="failed"),
+        _activation(
+            9, "FlashArray rulebook - health", {}, enabled=False, status="stopped"
+        ),
+    ]
+    code = restart_tool.main(
+        _restart_env(restart_tool, store, monkeypatch) + ["--reset"]
+    )
+    out = capsys.readouterr()
+    assert code == 0
+    assert store.disables == [7, 8] and store.restarts == [7, 8]
+    assert [a["status"] for a in store.activations] == ["running", "running", "stopped"]
+    assert "2 reset, 0 failed, 1 disabled, 7 not created" in out.err
+
+
+def test_reset_reports_what_would_not_come_back(
+    restart_tool, store, capsys, monkeypatch
+):
+    store.activations = [
+        _activation(8, "FlashArray rulebook - capacity", {}),
+    ]
+    store.restart_never = {8}
+    code = restart_tool.main(
+        _restart_env(restart_tool, store, monkeypatch) + ["--reset"]
+    )
+    out = capsys.readouterr()
+    assert code == 1
+    assert (
+        "0 reset, 1 failed" in out.err and ": FlashArray rulebook - capacity" in out.err
+    )
 
 
 def test_restart_second_pass_catches_what_the_worker_failed_after_the_first_read(

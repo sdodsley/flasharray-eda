@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Everpure, Inc.
 # SPDX-License-Identifier: Apache-2.0
-"""Restart the FlashArray activations that are not running, one at a time.
+"""Start the FlashArray activations that are not running, one at a time.
 
 After a host reboot the platform's own restart logic is not enough: the
 activation worker marks an instance that had already reached its restart
@@ -9,8 +9,13 @@ ceiling as failed and does not restart it, and the restarts it does attempt
 can meet the websocket proxy before it is ready and fail as well. This tool
 waits for the EDA API, pauses, then reads each activation named for a
 platform rulebook file (tools/activation_audit.py's names and client) and
-restarts every one that is not running, waiting for each to run before the
-next so the host sees no start storm. It keeps watching for --watch-minutes
+starts every enabled one that is not running, waiting for each to run before
+the next so the host sees no start storm. It starts one by disabling it and
+enabling it again: the platform stops restarting an activation after five
+failed starts, a host reboot counts as one for every activation, a start that
+succeeds does not give the allowance back, and enabling a disabled activation
+is the action that does. An activation that is disabled is left alone.
+--reset does the same to every enabled activation whether it runs or not. It keeps watching for --watch-minutes
 (default 10) after the API answers, since the activation worker reconciles
 the instances that did not survive the boot on its own schedule, seconds or
 minutes later, and until then they read as running; --passes (default 2)
@@ -64,6 +69,37 @@ def wait_for_api(client, minutes, say):
 
 STARTING = ("starting", "pending", "workers offline")
 GRACE_SECONDS = 60
+STOP_SECONDS = 120
+
+
+def wait_stopped(client, aid):
+    """True once a disabled activation reads as disabled and no longer
+    running, within STOP_SECONDS."""
+    deadline = time.monotonic() + STOP_SECONDS
+    while True:
+        try:
+            _, detail = client.request("GET", f"/api/eda/v1/activations/{aid}/")
+        except AuditError:
+            detail = None
+        if (
+            isinstance(detail, dict)
+            and not detail.get("is_enabled", True)
+            and detail.get("status") not in ("running", "stopping", "deleting")
+        ):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(POLL_SECONDS)
+
+
+def cycle(client, aid, name, say):
+    """Disable the activation, wait for it to stop, enable it. The enable is
+    what resets the count of failed starts the restart ceiling is compared
+    with; the restart action leaves that count as it is."""
+    client.request("POST", f"/api/eda/v1/activations/{aid}/disable/", {})
+    if not wait_stopped(client, aid):
+        say(f"{name} did not read as stopped after the disable; enabling it anyway")
+    client.request("POST", f"/api/eda/v1/activations/{aid}/enable/", {})
 
 
 def wait_running(client, aid, name, minutes, say, before=None):
@@ -97,14 +133,15 @@ def wait_running(client, aid, name, minutes, say, before=None):
 
 
 def restart_one(client, activation, minutes, attempts, say):
-    """Bring one activation to running: wait for one that is already starting;
-    otherwise restart it and wait, trying again up to `attempts` times when
-    the start fails (the websocket proxy not ready yet)."""
+    """Bring one activation to running. Returns "running" for one that was
+    already starting and came up without this tool, "restarted" for one this
+    tool started, None for one that would not start. A start is tried again
+    up to `attempts` times when it fails (the websocket proxy not ready yet)."""
     aid, name = activation["id"], activation["name"]
     if activation.get("status") in STARTING:
         say(f"{name} (id {aid}) is {activation.get('status')}; waiting for it")
         if wait_running(client, aid, name, minutes, say) == "running":
-            return True
+            return "running"
     for attempt in range(1, attempts + 1):
         say(f"restarting {name} (id {aid}, attempt {attempt} of {attempts})")
         before = activation.get("restart_count")
@@ -114,17 +151,43 @@ def restart_one(client, activation, minutes, attempts, say):
                 before = detail.get("restart_count", before)
         except AuditError:
             pass
-        client.request("POST", f"/api/eda/v1/activations/{aid}/restart/", {})
+        cycle(client, aid, name, say)
         if wait_running(client, aid, name, minutes, say, before=before) == "running":
-            return True
-    return False
+            return "restarted"
+    return None
+
+
+def reset_all(client, names, minutes, say):
+    """Disable and enable every enabled activation, one at a time. Returns
+    the names reset, failed, disabled and absent."""
+    done, failed, disabled, absent = [], [], [], []
+    for name in names:
+        activation = client.get_by_name(name)
+        if activation is None:
+            absent.append(name)
+            continue
+        if not activation.get("is_enabled", True):
+            disabled.append(name)
+            continue
+        say(f"resetting {name} (id {activation['id']})")
+        cycle(client, activation["id"], name, say)
+        outcome = wait_running(
+            client,
+            activation["id"],
+            name,
+            minutes,
+            say,
+            before=activation.get("restart_count"),
+        )
+        (done if outcome == "running" else failed).append(name)
+    return done, failed, disabled, absent
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="activation_restart",
-        description="Restart the FlashArray activations that are not running, one at a "
-        "time, after waiting for the EDA API (a post-boot step).",
+        description="Start the enabled FlashArray activations that are not running, one "
+        "at a time, after waiting for the EDA API (a post-boot step).",
     )
     parser.add_argument(
         "--url",
@@ -178,6 +241,12 @@ def main(argv=None):
         "(default 10): the worker reconciles the instances that did not survive "
         "the boot on its own schedule, sometimes minutes later",
     )
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="disable and enable every enabled activation, one at a time, whether "
+        "it runs or not: this gives each its allowance of failed starts back",
+    )
     args = parser.parse_args(argv)
     if args.passes < 1:
         parser.error("--passes must be at least 1")
@@ -206,6 +275,22 @@ def main(argv=None):
             file=sys.stderr,
         )
         return 1
+    if args.reset:
+        try:
+            done, failed, disabled, absent = reset_all(
+                client, names, args.restart_minutes, say
+            )
+        except AuditError as exc:
+            print(f"activation_restart: {exc}", file=sys.stderr)
+            return 1
+        print(
+            f"activation_restart: {len(done)} reset, {len(failed)} failed"
+            + (f", {len(disabled)} disabled" if disabled else "")
+            + (f", {len(absent)} not created" if absent else "")
+            + (": " + ", ".join(failed) if failed else ""),
+            file=sys.stderr,
+        )
+        return 1 if failed else 0
     # The activation worker reconciles the instances that did not survive
     # the boot on its own schedule, seconds or minutes after the API answers;
     # until it has, every one of them still reads as running. So the tool
@@ -213,7 +298,7 @@ def main(argv=None):
     # a pass finds nothing to do; --passes bounds the restarts per activation.
     api_ready = time.monotonic()
     time.sleep(SETTLE_SECONDS)
-    running, restarted, failed, absent = [], [], [], []
+    running, restarted, failed, absent, disabled = [], [], [], [], []
     tries = {}  # restarts tried per name; --passes is the budget
     pass_no = 0
     try:
@@ -232,6 +317,11 @@ def main(argv=None):
                     break
                 if activation is None:
                     absent.append(name)
+                    continue
+                if not activation.get("is_enabled", True):
+                    # switched off by an operator: not this tool's to start
+                    if name not in disabled:
+                        disabled.append(name)
                     continue
                 if activation.get("status") == "running":
                     if name not in running and name not in restarted:
@@ -295,9 +385,14 @@ def main(argv=None):
                         failed.append(name)
                         say(f"giving up on {name} after {args.passes} restart(s)")
                     continue
-                if restart_one(
+                outcome = restart_one(
                     client, activation, args.restart_minutes, args.attempts, say
-                ):
+                )
+                if outcome == "running":
+                    # it was starting and came up without a start from here
+                    if name not in running and name not in restarted:
+                        running.append(name)
+                elif outcome == "restarted":
                     if name not in restarted:
                         restarted.append(name)
                 else:
@@ -315,9 +410,12 @@ def main(argv=None):
         return 1
     if absent:
         say("not created (the seed makes them): " + ", ".join(absent))
+    if disabled:
+        say("disabled, left alone: " + ", ".join(disabled))
     print(
         f"activation_restart: {len(running)} running, {len(restarted)} restarted, "
         f"{len(failed)} failed"
+        + (f", {len(disabled)} disabled" if disabled else "")
         + (f", {len(absent)} not created" if absent else "")
         + (": " + ", ".join(failed) if failed else ""),
         file=sys.stderr,

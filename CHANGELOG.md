@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- `tools/activation_restart.py` starts an activation by disabling and
+  enabling it, which gives it back the failed starts the platform's
+  restart ceiling counts, leaves a disabled activation alone, and reports
+  one that came up without its help as running; `--reset` does the same
+  for every enabled activation.
+- `aap/README.md` describes a drop-in that makes the activation workers
+  wait for the websocket proxy after a boot, and the memory limit of an
+  activation container on a host with many cores.
+
 ## 0.5.0 (2026-12-01)
 
 What is not protected, hosts losing paths, certificates and a digest. The
