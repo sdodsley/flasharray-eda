@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-06)
+
+The platform after a boot, and documentation checked against the tree. The
+post-boot tool gives an activation its restart allowance back when it
+starts it, aap/README.md describes the two platform changes that let every
+activation hold its first start after a boot, the documentation was
+reviewed against the code, and the verification ledger records results
+only.
+
+Upgrading from 0.5.0: sync both platform projects and update the tree the
+post-boot unit runs `tools/activation_restart.py` from; nothing changes in
+the variables, the seed or the decision environment. Run
+`tools/ao_sync.py` to publish the seven definitions whose rejection notice
+changed as their next version. The worker drop-in and the websocket
+handshake timeout (aap/README.md, "After a host reboot") are changes to
+the platform host, made by hand.
 
 - `tools/activation_restart.py` starts an activation by disabling and
   enabling it, which gives it back the failed starts the platform's
