@@ -521,9 +521,10 @@ empty group requested nothing both times (`skipped` true, `has_volumes`
 false, the group's snapshots unchanged), and the replication signal
 reported `member_count` 0 and `overdue` false for it. A scratch group whose
 only member was a host with no connected volumes got the same refusal from
-the array, and the playbook requested nothing for it either. Not verified:
-a group whose hosts do bring volumes, the job on the platform and the
-changed definition's closing notify.
+the array, and the playbook requested nothing for it either. The job
+template, launched on the platform against the empty group, succeeded and
+requested nothing. Not verified: a group whose hosts do bring volumes and
+the changed definition's closing notify.
 
 Slack is exercised from the platform. **FlashArray - notify** with the
 `Slack webhook` credential attached posts the record to the channel (200
@@ -652,6 +653,29 @@ once the host's state had been recorded, the second after the leftover
 container, which shared a podman lock number with another project's
 container, had been removed in order. The tool's watch window dates from
 this reboot.
+
+A new host and three reboots (2026-12-05/06). The platform was installed
+again on a bare-metal host (64 cores, RHEL 9.9, the same installer, EDA
+server 1.3.15) and seeded from empty by `aap/seed.yml`, with the ten
+activations created disabled through the API and enabled one at a time at
+the cutover, beside another project's fifteen; this EDA server has no cap
+on running activations and all twenty-five run. Within an hour the
+activation containers held 150 to 190 MB of their 200 MB and were
+swapping; with the limit at 1 GB they do not. The host was then rebooted
+three times with nobody touching anything, and every platform service and
+all twenty-five activations came back each time. On the first, six of this
+project's ten activations held their first start; the others failed on a
+502 from the websocket path or a readiness timeout and ran on a later try.
+The post-boot tool's start by disable and enable dates from this reboot.
+On the second, with the worker drop-in of aap/README.md in place and the
+failure counts reset, the refused connections were gone and the result was
+the same six of ten: the websocket server had closed fourteen handshakes
+at its five-second default while twenty-five arrived in one second, and
+the hidden failure count rose by up to three per activation. On the third,
+with the handshake timeout at sixty seconds and every count at zero again,
+all twenty-five held their first start ninety seconds after the kernel
+came up, the proxy logged no reset, each count read one (the boot itself),
+and the post-boot tool read ten running and started none.
 
 Protection posture, host paths, certificates, watchers and the digest
 (2026-11-22/23). With the replication, health and config-drift activations

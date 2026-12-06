@@ -374,11 +374,12 @@ the deployment.
     events, and a condition that reads a field the old plugin never
     emitted is simply never true ([VERIFICATION.md](VERIFICATION.md)
     has the proof).
-- The EDA server runs at most twelve activations at once
+- EDA server 1.3.13 runs at most twelve activations at once
   (`MAX_RUNNING_ACTIVATIONS`, the containerized installer's
   `eda_max_running_activations`); the next one waits as `pending` with
   "Wait for a worker to be available", and the cap is shared by every
-  project on the platform. An activation must connect its rulebook
+  project on the platform. EDA server 1.3.15 has no such setting and runs
+  twenty-five. An activation must connect its rulebook
   within `RULEBOOK_READINESS_TIMEOUT_SECONDS` (60); on a host whose load
   average is well above its CPU count the start fails with "Activation is
   unresponsive. Readiness check for ansible-rulebook timed out" and the

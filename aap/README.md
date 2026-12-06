@@ -555,12 +555,14 @@ tool keeps the count it had; `--reset` disables and enables every enabled
 activation, one at a time, whether it runs or not, for a platform that has
 been through several reboots.
 
-The platform's units have no order among themselves, so after a boot the
-activation workers start every activation before the websocket proxy
-accepts connections, and those first starts fail with a readiness timeout
-(each one spending part of the allowance above, and each running its
-rulebook long enough to act on what is open). A drop-in for the two
-activation worker units makes them wait for the websocket path:
+After a boot the platform starts every activation at once, and two things
+make those first starts fail, each failure spending part of the allowance
+above and running its rulebook long enough to act on what is open.
+
+The platform's units have no order among themselves, so the activation
+workers can start the activations before the websocket server listens, and
+the connections are refused. A drop-in for the two activation worker units
+makes them wait for the websocket path:
 
     # ~/.config/systemd/user/automation-eda-activation-worker-<n>.service.d/10-wait-for-websocket.conf
     [Unit]
@@ -573,6 +575,28 @@ activation worker units makes them wait for the websocket path:
 in a default install). The path answers 404 to a plain request once the
 websocket server is up and 502 before; the wait gives up after three
 minutes and lets the worker start.
+
+The websocket server (daphne, the `automation-eda-daphne` container) then
+receives every activation's connection in the same second and allows a
+handshake five seconds (`--websocket_connect_timeout`). It closes the ones
+it has not accepted by then, the proxy answers 502, ansible-rulebook does
+not connect again, and a minute later the start fails with "Activation is
+unresponsive. Readiness check for ansible-rulebook timed out"; with
+twenty-five activations most first starts fail this way and the platform's
+retries clear them over the next minutes. With sixty seconds every
+activation holds its first start. The option belongs to the container's
+command, so the container is created again with it:
+
+    podman inspect automation-eda-daphne --format '{{json .Config.CreateCommand}}'
+    systemctl --user stop automation-eda-daphne.service
+    podman rm automation-eda-daphne
+    <the create command, with --websocket_connect_timeout 60 before aap_eda.asgi:application>
+    <the new container's id in the PIDFile line of ~/.config/systemd/user/automation-eda-daphne.service>
+    systemctl --user daemon-reload
+    systemctl --user start automation-eda-daphne.service
+
+The installer creates the container without the option, so the change is
+made again after an installer run.
 
 ## Activation memory
 
@@ -590,7 +614,7 @@ shows it).
 ## Verified on a platform
 
 The seed and the controller-tier workflow are exercised on Ansible
-Automation Platform 2.7, containerized growth topology on one RHEL 9.8
+Automation Platform 2.7, containerized growth topology on one RHEL 9
 host, seeded from empty by this playbook (a repeat run reports a change
 only for the EDA credentials, see "Re-running safely"), with the
 execution environment built from `aap/Containerfile.ee` and loaded into

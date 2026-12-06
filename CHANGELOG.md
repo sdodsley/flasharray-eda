@@ -8,8 +8,9 @@
   one that came up without its help as running; `--reset` does the same
   for every enabled activation.
 - `aap/README.md` describes a drop-in that makes the activation workers
-  wait for the websocket proxy after a boot, and the memory limit of an
-  activation container on a host with many cores.
+  wait for the websocket server after a boot, the websocket handshake
+  timeout that lets every activation hold its first start, and the memory
+  limit of an activation container on a host with many cores.
 
 ## 0.5.0 (2026-12-01)
 
