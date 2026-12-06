@@ -629,47 +629,9 @@ shows it).
 The seed and the controller-tier workflow are exercised on Ansible
 Automation Platform 2.7 (containerized growth topology, one RHEL 9 host),
 seeded from empty by this playbook, with the execution environment built
-from `aap/Containerfile.ee` and loaded into the controller's task
-container. A repeat run reports a change only for the EDA credentials
-("Re-running safely"). The dated ledger is
-[docs/VERIFICATION.md](../docs/VERIFICATION.md). What the platform
-deployment shows:
-
-- `FlashArray - notify`, launched with `subject`, `severity`,
-  `target_array` and `detail`, succeeds and publishes the artifacts
-  `record_kind`, `severity` and `array`.
-- `FlashArray - capacity reclaim (controller tier)`, launched with the
-  capacity rule's variables, runs from request to reclaim. The request job
-  reads the array's pending-eradication objects, writes the request and
-  the alert record, and publishes `request_id`, `candidate_count` and
-  `candidates`. The workflow pauses at the approval node, which records
-  who decided (`approved_or_denied_by`). The reclaim node rebuilds the
-  request from the artifacts (`rebuilt_from: job artifacts`). The array
-  refuses a snapshot that belongs to a protection group snapshot ("Cannot
-  eradicate volume snapshot because it belongs to a protection group
-  snapshot"): the reclaim records each refusal, eradicates nothing and
-  ends with `result: refused`, and the workflow completes successfully.
-- Slack: `FlashArray - notify` with the `Slack webhook` credential
-  attached posts the record to the channel. The `Slack - flasharray-eda`
-  notification template posts through the platform itself: the
-  controller-tier workflow's approval node posts an "approval node needs
-  review" notification in the channel, and the approval bot posts its card
-  beside it.
-- The fleet credential is exercised by the activations: the
-  change-control, config-drift and replication activations launch the
-  remediate NTP, remediate DNS and notify templates, whose playbooks
-  resolve the array from `purefa_fleet_json` and run against it; the DR
-  drill runs from its schedule the same way.
-- The DR drill, self check and definitions check schedules. The self
-  check tests every array and fails the job on an array whose watchers
-  have no SMTP relay, with the syslog activation recording the test lines
-  it receives. The drill copies, verifies and destroys a volume from the
-  latest replicated snapshot. The definitions check finds every definition
-  and activation in place.
-- The ten activations run from the decision-environment image
-  (`localhost/flasharray-eda-de`, loaded through the host user's podman
-  socket with `aap_eda_de_pull_policy: never`; "Images on a containerized
-  platform").
+from `aap/Containerfile.ee` and loaded into the controller's task container.
+What was exercised there, with dates and results, is in
+[docs/VERIFICATION.md](../docs/VERIFICATION.md), "Exercised on a platform".
 
 ## What it cannot seed
 

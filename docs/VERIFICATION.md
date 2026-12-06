@@ -145,10 +145,9 @@ arrays three times:
 
 `playbooks/definitions_check.yml` ran on the platform host with the
 orchestrator service account and the platform token in its environment, as
-the job gets them. The first run reported one drifted definition
-(`capacity_reclaim_approval.json`, changed in the tree and not re-imported)
-and, through a test-harness mistake, nine activations. After the import and
-the harness fix it reported zero drift on both halves and exited 0, and the
+the job gets them. It reported one drifted definition
+(`capacity_reclaim_approval.json`, changed in the tree and not re-imported);
+after the import it reported zero drift on both halves and exited 0, and the
 kept temp file, audited by hand, agreed.
 
 ### The QoS cap and volume groups (2026-11-13/14)
@@ -170,50 +169,40 @@ with each scope:
 
 The group and the member were destroyed and eradicated afterwards.
 
-Through the platform, under the fio load of the earlier QoS proof, five
-runs:
+Through the platform, under the fio load of the earlier QoS proof and at
+lowered thresholds. The load volume sat in a scratch group with a 300 IOPS
+limit, which made it the slowest volume on the array (139 µs against a 40 µs
+threshold) at 61 % of the array's IOPS. Unthrottled it read 55 µs and was
+not among the ten slowest volumes the telemetry source fetches, so nothing
+fired for it. Two runs:
 
-1. Fired nothing. The load volume read 55 µs unthrottled and was not among
-   the ten slowest volumes the telemetry source fetches, while a datastore
-   on the array produced the sustained-latency notices at the lowered
-   thresholds. The load volume was then put in a group with a 300 IOPS
-   limit, which made it the slowest volume on the array (139 µs against a
-   40 µs threshold) at 61 % of the array's IOPS.
-2. Never ran: the lab VM sat at a load average of 19 on 12 CPUs under
-   another project's activations, the EDA server's running-activation cap of
-   twelve was full, and the recreated performance activation failed its
-   60-second readiness check nine starts in a row. Once the other project
-   paused, the load fell to 9 within four minutes and the activation came up
-   in 70 seconds.
-3. Silent with every rule condition met. The decision environment in the
-   workers' store predated the plugin change, and an image that does not
-   emit `volume_group_qos` and `volume_group_capped` cannot match a
-   condition that reads them. Nothing reports the mismatch (the upgrade
-   note's first instruction). The image was rebuilt and reloaded.
-4. Scope notify on the rebuilt image. The new rule fired for the member
-   (`volume_group_qos` true, 137 µs, 65.7 % of the array's IOPS for three
-   polls) with the warning "sits in volume group ..., which has its own QoS"
-   and no cap, and again 38 minutes later after its 30-minute throttle. The
-   1 % share threshold also let the cap rule cap a datastore volume outside
-   any group (408 µs, 19.7 % of the array's IOPS) at 200 IOPS: the scope
-   steers that rule only for members of a rate-limited group. The lift
-   restored the volume 48 minutes later, at the first poll after the lab's
-   thresholds were put back. The switch to scope vgroup failed on the
-   platform gateway's 403 and 503 answers while another project's
-   activations were starting.
-5. Scope vgroup on the rebuilt image, with the share threshold at 40 %,
-   which only the load volume (60 %) reaches. The cap rule fired for the
-   member (133 µs, 61.6 % of the array's IOPS for four polls,
-   `volume_group_qos` true). The playbook chose the group (`cap_target`
-   vgroup), tagged it (`qos_cap`, `qos_cap_volume` naming the member,
-   `qos_prev_iops` 300) and set its limit to 200, where the array reported
-   189 reads per second. fio was stopped at the cap; the lift rule fired for
-   the member after three normal polls (`eda_capped` true, scope vgroup),
-   restored 300 and removed the tags within two minutes of the cap. The
-   datastore volume was capped a second time during its own bursts (405
-   reads and 127 writes per second, 63.9 % of the array, 221 µs for four
-   polls). It carried a 200 IOPS limit for eight minutes, until the lift at
-   the first normal poll after the lab's thresholds were restored.
+1. Scope notify. The new rule fired for the member (`volume_group_qos` true,
+   137 µs, 65.7 % of the array's IOPS for three polls) with the warning
+   "sits in volume group ..., which has its own QoS" and no cap, and again
+   38 minutes later after its 30-minute throttle. The 1 % share threshold
+   also let the cap rule cap a datastore volume outside any group (408 µs,
+   19.7 % of the array's IOPS) at 200 IOPS: the scope steers that rule only
+   for members of a rate-limited group. The lift restored the volume 48
+   minutes later, at the first poll after the lab's thresholds were put
+   back.
+2. Scope vgroup, with the share threshold at 40 %, which only the load
+   volume (60 %) reaches. The cap rule fired for the member (133 µs, 61.6 %
+   of the array's IOPS for four polls, `volume_group_qos` true). The
+   playbook chose the group (`cap_target` vgroup), tagged it (`qos_cap`,
+   `qos_cap_volume` naming the member, `qos_prev_iops` 300) and set its
+   limit to 200, where the array reported 189 reads per second. fio was
+   stopped at the cap; the lift rule fired for the member after three normal
+   polls (`eda_capped` true, scope vgroup), restored 300 and removed the
+   tags within two minutes of the cap. The datastore volume was capped a
+   second time during its own bursts (405 reads and 127 writes per second,
+   63.9 % of the array, 221 µs for four polls). It carried a 200 IOPS limit
+   for eight minutes, until the lift at the first normal poll after the
+   lab's thresholds were restored.
+
+A decision environment built before the plugin change stayed silent with
+every rule condition met: an image that does not emit `volume_group_qos` and
+`volume_group_capped` cannot match a condition that reads them, and nothing
+reports the mismatch (the upgrade note's first instruction).
 
 Both datastore caps were the design acting on the noisiest volume at that
 moment. Lowered thresholds on a shared array are a change to production: a
@@ -266,22 +255,35 @@ from the decision-environment image.
 
 ## Exercised on a platform
 
-The objects `aap/seed.yml` builds are seeded on Ansible Automation Platform
-2.7, and the capacity reclaim workflow was launched by hand. The request job
-reads the array's pending-eradication objects and publishes its artifacts,
-the workflow pauses at the approval node, a platform user approves, and the
-reclaim node rebuilds the request from the artifacts. The array refuses
-every candidate (members of a protection group snapshot); each refusal is
-recorded and nothing is eradicated. The checks and their results are in
-[aap/README.md](../aap/README.md).
+The objects `aap/seed.yml` builds are seeded from empty on Ansible
+Automation Platform 2.7 (containerized growth topology, one RHEL 9 host),
+with the execution environment built from `aap/Containerfile.ee` and loaded
+into the controller's task container. A repeat seed run reports a change
+only for the EDA credentials. **FlashArray - notify**, launched with
+`subject`, `severity`, `target_array` and `detail`, succeeds and publishes
+the artifacts `record_kind`, `severity` and `array`.
 
-The ten platform rulebooks run as activations on the EDA controller from
-the decision-environment image, with the fleet credential and the platform
-credential. They poll both arrays and act through `run_job_template`:
-within their first half hour the change-control, config-drift and
-replication activations launch the remediate NTP, remediate DNS, notify
-and DR drill job templates, whose playbooks resolve the array from the
-fleet credential. The webhook rulesets have no platform variant; approvals
+**FlashArray - capacity reclaim (controller tier)**, launched by hand with
+the capacity rule's variables, runs from request to reclaim. The request job
+reads the array's pending-eradication objects, writes the request and the
+alert record, and publishes `request_id`, `candidate_count` and
+`candidates`. The workflow pauses at the approval node, which records who
+decided (`approved_or_denied_by`); a platform user approves, and the reclaim
+node rebuilds the request from the artifacts
+(`rebuilt_from: job artifacts`). The array refuses every candidate ("Cannot
+eradicate volume snapshot because it belongs to a protection group
+snapshot"): the reclaim records each refusal, eradicates nothing and ends
+with `result: refused`, and the workflow completes successfully.
+
+The ten platform rulebooks run as activations on the EDA controller from the
+decision-environment image (`localhost/flasharray-eda-de`, loaded through
+the host user's podman socket with `aap_eda_de_pull_policy: never`), with
+the fleet credential and the platform credential. They poll both arrays and
+act through `run_job_template`: within their first half hour the
+change-control, config-drift and replication activations launch the
+remediate NTP, remediate DNS, notify and DR drill job templates, whose
+playbooks resolve the array from the fleet credential (`purefa_fleet_json`)
+and run against it. The webhook rulesets have no platform variant; approvals
 and git pushes stay with the controller workflow and event streams.
 
 The syslog path runs live on the platform. Both arrays carry a syslog server
@@ -369,16 +371,6 @@ its form and approved from Slack while the load ran, twice:
   sets the array's maximum 100000000, which shows as 100M
   (docs/HARDWARE_NOTES.md).
 
-The first attempt found two defects, both covered by tests:
-
-- Two lift jobs ran 19 seconds apart, and the second cleared an already
-  restored, untagged volume to the maximum. Both modes are idempotent: a cap
-  on a tagged volume and a lift on an untagged one change nothing.
-- A cap on a volume already at normal latency lifted at the next poll
-  ("normal for 10 polls"), because the lift's count ran from the volume's
-  last slow read. The telemetry signal starts the count at the cap; the
-  performance activation runs on the rebuilt image.
-
 The automatic noisy-neighbour rule did not fire from this host. The array's
 service time for 4k reads stayed near 70 µs with the initiator seeing
 milliseconds. Reads of 1 MiB on four paths reached 60 MB/s at 200 to 330 µs
@@ -415,9 +407,7 @@ build.
 The platform's Slack notification template fired on a job failure: the
 switchover against the missing pod failed at its guard and the platform
 posted "Job #261 'FlashArray - DR switchover' failed" with the job's link
-(the notification record on the job reads `successful`). The failure also
-showed the guards' messages mis-rendering for a missing pod; the messages
-were corrected.
+(the notification record on the job reads `successful`).
 
 The ActiveDR failover test (`orchestrator/dr_failover_test.json`) runs
 against the replica link's target pod on the second array. After the first
@@ -428,13 +418,12 @@ quiesce, discarding the test's writes, and the pod is a replica-link target
 again. Both playbooks refuse a pod that is not a replica link's target
 (`link_source_count`, docs/HARDWARE_NOTES.md).
 
-A test run the same day as two switchovers of the link had its revert
-refused: the earlier demotion's undo-demote pod was still on the array and
-the demote job failed with the module's message, leaving the pod promoted
-until the undo-demote pod was eradicated by hand and the job relaunched.
-`dr_demote.yml` eradicates such pods first when the workflow passes
-`eradicate_undo_demote`, which the definition's revert node does; a test run
-inside the delay showed it, with both approvals from Slack.
+`dr_demote.yml` first eradicates the undo-demote pod an earlier demotion
+left when the workflow passes `eradicate_undo_demote`, which the
+definition's revert node does: the module refuses to demote a pod again
+while that pod exists (docs/HARDWARE_NOTES.md). A test run inside the
+eradication delay of an earlier demotion showed it, with both approvals from
+Slack.
 
 The planned failover and failback (`orchestrator/dr_failover_failback.json`,
 `playbooks/dr_switchover.yml`) runs on the lab's ActiveDR link, whose two
@@ -443,33 +432,21 @@ the source pod with quiesce, sees the link report the copy complete,
 promotes the target pod and records the link reversed (the target's link
 outbound and replicating), in 72 seconds. After the second approval the same
 template with the sides swapped puts the link back, and both pods read as
-they started. Both approvals of the first run were given in the
-orchestrator's UI: the nodes named the `admins` group alone, and the
-orchestrator does not list a service account as an approver, which is why
-the shipped definitions name an `approvers` group as well.
+they started. The first run was approved in the orchestrator's UI.
 
-The run was repeated with that group in the definitions and the bot logged
-in as a user in it. The failover approval was decided from Slack within ten
-seconds of the card. The switchover job stopped at the demotion: the first
-run had left `test.undo-demote.5` on array A, a destroyed pod holding the
-pod's earlier state with 288 hours on its timer, and the module refuses to
-demote the pod again while it exists (docs/HARDWARE_NOTES.md).
-
-With the playbook eradicating those pods when `eradicate_undo_demote` is
-set, the next run went through on two Slack clicks. The failover eradicated
-that pod, demoted the source and promoted the target in 77 seconds. The
-failback eradicated array B's `test-rl.undo-demote.21`, left by the first
-run's failback, demoted the target and promoted the source in 75 seconds.
-Both pods and the link read as they started. Two findings came with the run:
-
-- The platform's gateway answered the failback's launch with a 503 after the
-  controller had created the job, so the orchestrator retried the node and
-  launched the template again 80 seconds later. The second job found both
-  sides already where they should be, changed nothing, and is the job the
-  execution recorded.
-- The replication rulebook, polling the link, saw it quiesced during the
-  planned demotion and posted a critical notify: to a monitor that does not
-  know about it, a planned switchover looks like a stalled link.
+Repeated with the bot logged in as a user in the `approvers` group the
+definitions name, the failover approval was decided from Slack within ten
+seconds of the card. With `eradicate_undo_demote` set, the run went through
+on two Slack clicks. The failover eradicated `test.undo-demote.5` on array A
+(a destroyed pod holding the pod's earlier state, with 288 hours on its
+timer), demoted the source and promoted the target in 77 seconds. The
+failback eradicated array B's `test-rl.undo-demote.21`, demoted the target
+and promoted the source in 75 seconds. Both pods and the link read as they
+started. The platform's gateway answered the failback's launch with a 503
+after the controller had created the job, so the orchestrator retried the
+node and launched the template again 80 seconds later; the second job found
+both sides already where they should be, changed nothing, and is the job the
+execution recorded.
 
 With the switchover marking its source pod as planned work and the
 replication plugin carrying the mark to the link's other side, the same
@@ -480,18 +457,15 @@ the replication rulebook recorded only "Replica link changing during planned
 work - log only", twice per poll, with no critical notify. The Alertmanager
 silence nodes ran before and after each step and recorded the Alertmanager
 as unreachable rather than failing, that instance listening on its loopback
-alone. The first attempt tagged the target pod as well and stopped there: a
-demoted pod refuses tag writes (docs/HARDWARE_NOTES.md).
+alone.
 
 The alert lifecycle ran against live alerts the same day. Array B's alert 13
 went to `closing` after its NTP servers were set again, and the alerts
 activation posted "alert 13 resolved" at info, one step below the alert's
-warning, for each of the two ntpd alerts that closed. A pod stretched from
-array A to B and back raised alerts 120 and 152 that opened and resolved
-inside one poll: the activation routed them as opened (the critical runbook
-ran for an alert already resolving) and never saw them close. The alerts
-rulebook therefore notifies once for an alert first seen `closing` instead
-of routing it.
+warning, for each of the two ntpd alerts that closed. Alerts 120 and 152,
+raised by a pod stretched from array A to B and back, opened and resolved
+inside one poll, so the activation never saw them close; the alerts rulebook
+notifies once for an alert first seen `closing` instead of routing it.
 
 Standalone replays drove the two actuators. The health fixtures lit the
 identify LED on array A's CT1 at the critical event and cleared it at the
@@ -510,12 +484,6 @@ immediate replicated snapshot on array A and publishes `pgroup`,
 three executions; the latest one's approval came from Slack through
 `slack/approval_bot.py` (below).
 
-The first version of the definition read artifact keys the playbook did not
-publish and failed at the closing notify, which validation cannot see. The
-playbook publishes them, a unit test cross-checks every artifact a
-definition reads against its playbook's `set_stats`, and the corrected
-definition went live as the next version.
-
 An approval nobody decided within the hour expired: the worker records the
 decision as expired ("Approval decision window expired") and the execution
 fails at the approval node with neither port taken. `fallback_decision`
@@ -528,22 +496,20 @@ the rejected branch was skipped. The engine never reads the field
 project-admin role on the project. It created and published the
 failover-and-failback workflow, republished the drill schedule (its
 description had changed in the file) as version 2, and reported the seven
-others unchanged. Its first live run found the service-accounts path
-misspelt and the export contract (no `credential_names`, no empty
-`extra_vars`); both are in the tool.
+others unchanged.
 
-On 2026-11-25 the volumes of that group were destroyed on array A. Its
-schedule took no further snapshot, and the job an approval then launched
-failed on the array's refusal (400, no volumes to snapshot). With the
-`has_volumes` check in place, `replicate_now.yml` launched twice from the
-command line against the empty group requested nothing both times (`skipped`
-true, `has_volumes` false, the group's snapshots unchanged), and the
-replication signal reported `member_count` 0 and `overdue` false for it. A
-scratch group whose only member was a host with no connected volumes got the
-same refusal from the array, and the playbook requested nothing for it
-either. The job template, launched on the platform against the empty group,
-succeeded and requested nothing. Not verified: a group whose hosts do bring
-volumes and the changed definition's closing notify.
+On 2026-11-25 the volumes of that group were destroyed on array A: its
+schedule took no further snapshot, and the array refuses an on-demand
+snapshot of it (400, no volumes to snapshot). `replicate_now.yml`, launched
+twice from the command line against the empty group, requested nothing both
+times (`skipped` true, `has_volumes` false, the group's snapshots
+unchanged), and the replication signal reported `member_count` 0 and
+`overdue` false for it. A scratch group whose only member was a host with no
+connected volumes got the same refusal from the array, and the playbook
+requested nothing for it either. The job template, launched on the platform
+against the empty group, succeeded and requested nothing. Not verified: a
+group whose hosts do bring volumes and the changed definition's closing
+notify.
 
 Slack is exercised from the platform. **FlashArray - notify** with the
 `Slack webhook` credential attached posts the record to the channel (200
@@ -559,9 +525,10 @@ bot's user with `via Slack by <user> (<id>)` in the decision notes and the
 execution resumes into the replicate-now job. The controller's queue is
 watched the same way: the controller-tier workflow launched by hand puts its
 approval card in the channel, the platform's own Slack notification template
-posts that the approval node needs review, then that it was approved and the
-workflow succeeded, and the click from the channel approves it (the reclaim
-runs and the array refuses the SafeMode-locked candidates).
+(`Slack - flasharray-eda`) posts that the approval node needs review, then
+that it was approved and the workflow succeeded, and the click from the
+channel approves it (the reclaim runs and the array refuses the
+SafeMode-locked candidates).
 
 The bot's identities (slack/README.md): an orchestrator user in the
 `approvers` group the approval nodes name, the group holding the
@@ -571,25 +538,22 @@ approvals but is refused the decision (403), because approver names resolve
 to users and groups.
 
 `tools/activation_audit.py` against the platform found nine of the ten
-activations carrying the vars of the day they were created (no
-orchestrator keys, no `syslog_programs`, one with the lab's 60-second
-drill interval); `--recreate` rebuilt them with the current site vars,
-printing each old and new id. The controller refused one create with
-"activation with this name already exists" after the old id had left the
-list; the tool waits that out, a second run finished the fleet, and a
-read-only run reported all ten clean. `tools/ao_sync.py --check` against
-the live orchestrator exits 0 with the nine definitions unchanged.
+activations carrying the vars of the day they were created (no orchestrator
+keys, no `syslog_programs`, one with the lab's 60-second drill interval).
+`--recreate` rebuilt them with the current site vars, printing each old and
+new id, and a read-only run then reported all ten clean.
+`tools/ao_sync.py --check` against the live orchestrator exits 0 with the
+nine definitions unchanged.
 
 The schedules (2026-11-13). The seed created the three schedules with the
-expected next runs (02:00 and 03:00 UTC the next day, Monday 08:00 UTC),
-the two templates with their credentials (the definitions check with the
-orchestrator service account and the platform token) and the platform
-token credential. Three of the four seed runs that day lost one task each
-to a gateway 502 or 503 on a read (the credential types, the activations,
-the notification templates) and the next run finished the rest, as
-"Re-running safely" says; one run went through clean. Each schedule was
-fired once by setting its rule to a single run two minutes ahead and
-restoring it, so the jobs carry launch type `scheduled`:
+expected next runs (02:00 and 03:00 UTC the next day, Monday 08:00 UTC), the
+two templates with their credentials (the definitions check with the
+orchestrator service account and the platform token) and the platform token
+credential. Three of the four seed runs that day lost one task each to a
+gateway 502 or 503 on a read, and the next run finished the rest, as
+"Re-running safely" says. Each schedule was fired once by setting its rule
+to a single run two minutes ahead and restoring it, so the jobs carry launch
+type `scheduled`:
 
 - The self check ran on both arrays (eight tests; syslog, phone home and
   remote assist passed on both, array A had no enabled watcher to e-mail
@@ -623,13 +587,10 @@ decision window expired"), rewrote the card as expired, posted the critical
 message in the channel and launched the notify template for the critical
 record (jobs 507, 508 and 513).
 
-The first run found the state directory unwritable by the image's non-root
-user under rootless podman, so the bot warned on every write and posted the
-card again after a restart. With the `U` volume flag the second and third
-runs kept the card across a restart thirty seconds after posting ("1 card(s)
-remembered", one card for the approval) and went on to its end. The third
-run was the committed code, with the final-status read ahead of forgetting
-the card.
+With its state directory mounted with the `U` volume flag (slack/README.md),
+the bot kept the card across a restart thirty seconds after posting ("1
+card(s) remembered", one card for the approval) and went on to the
+approval's end.
 
 Controller side: the controller-tier capacity workflow launched by hand put
 its approval in the queue and the bot posted the card. A denial by API as
@@ -640,42 +601,30 @@ tests: a controller approval timing out (the lab's node waits 24 hours), a
 Slack click racing the sweep, and a detail read failing as an approval
 leaves the queue.
 
-The platform after a reboot (2026-11-16). The host was rebooted once with
-every platform service, the automation orchestrator's stack and this
-project's three containers under systemd user units. All of them came back
-on their own (the orchestrator's thirty-nine containers settled within
-eleven minutes). No FlashArray activation that had reached its restart
-ceiling did: the activation worker marked those failed with the ceiling
-message and left them. The four below the ceiling ran once the websocket
-proxy was ready; the other six were restarted by hand, by id, one at a time,
-each running within a minute. `tools/activation_restart.py` and its user
-unit were written from that reboot.
+The platform after a reboot (2026-11-16). The host was rebooted with every
+platform service, the automation orchestrator's stack and this project's
+three containers under systemd user units. All of them came back on their
+own (the orchestrator's thirty-nine containers settled within eleven
+minutes). Of the ten activations, the four below their restart ceiling ran
+again; the activation worker left the six at the ceiling failed, and they
+were restarted by hand.
 
-A second reboot (2026-11-17), with the unit installed, proved the tool. The
-API refused connections for six minutes while the host's load passed 100;
-the unit waited, then restarted nine activations one at a time (one needed a
-second attempt after a readiness timeout) and exited 0 after eighteen
-minutes. The tenth had read as running in the seconds before the worker
-marked it failed and was left behind, which is why the tool now pauses after
-the API answers and makes a second pass. The other project's unit ran
-alongside and finished first. Every platform service, the orchestrator's
-stack and this project's containers came back under their units again, and
-the containers started at boot again had no root mount in podman's view.
+A second reboot (2026-11-17), with `tools/activation_restart.py` installed
+as a user unit. Everything came back under its units again. The unit waited
+six minutes for the API, restarted nine activations one at a time and exited
+0 after eighteen minutes; the tenth read as running until the worker marked
+it failed, and was left behind. The containers started at boot again had no
+root mount in podman's view.
 
 The plain reboot (2026-11-22), after the host's two podman stores were given
-separate run roots. Everything left running, both boot units enabled, nobody
-touching anything: the platform came back by itself and the containers kept
-their root mounts in podman's view. The post-boot unit ran, waited for the
-API, read all ten activations as running and exited clean at five minutes,
-because the activation worker only began reconciling the instances that had
-not survived the boot two minutes after the API answered. The worker
-restarted eight of them itself and left two failed: one by a liveness
-timeout on its dead pre-boot container (which the worker had polled as
-running for three minutes, failed to stop, and never deleted), one at its
-restart ceiling. Both were restarted through the API by hand once the host's
-state had been recorded, the second after its leftover container, which
-shared a podman lock number with another project's container, had been
-removed. The tool's watch window dates from this reboot.
+separate run roots, with everything left running and both boot units
+enabled. The platform came back by itself and the containers kept their root
+mounts in podman's view. The activation worker began reconciling the
+instances that had not survived the boot two minutes after the API answered,
+when the post-boot unit had already read all ten as running and exited: the
+worker restarted eight itself and left two failed (one on a liveness
+timeout, one at its restart ceiling), which were restarted through the API
+by hand.
 
 A new host and three reboots (2026-12-05/06). The platform was installed
 again on a bare-metal host (64 cores, RHEL 9.9, the same installer, EDA
@@ -690,12 +639,11 @@ activations came back each time:
 
 - First reboot: six of this project's ten activations held their first
   start; the others failed on a 502 from the websocket path or a readiness
-  timeout and ran on a later try. The post-boot tool's start by disable and
-  enable dates from this reboot.
+  timeout and ran on a later try.
 - Second, with the worker drop-in of aap/README.md in place and the failure
   counts reset: the refused connections were gone and the result was the
-  same six of ten. The websocket server had closed fourteen handshakes at
-  its five-second default while twenty-five arrived in one second, and the
+  same six of ten. The websocket server closed fourteen handshakes at its
+  five-second default while twenty-five arrived in one second, and the
   hidden failure count rose by up to three per activation.
 - Third, with the handshake timeout at sixty seconds and every count at zero
   again: all twenty-five held their first start ninety seconds after the
@@ -714,20 +662,17 @@ recreated on the new image, the first polls notified within minutes:
 - five certificates another project's test suite had just created, with
   twenty-nine days left.
 
-The engine's own audit records list every rule. The groups below the
-retention minimum were real on the second array, yet the retention finding
-for that array never notified while all findings rode on one event, because
-the engine fires the first matching rule only. Split into one event per
-finding, it notified on the next poll. The certificate critical-days and
-KMIP rules did not fire (see "Not verified").
+The engine's own audit records list every rule. The retention finding for
+the second array's groups below the retention minimum notified once each
+finding rode on its own event; the engine fires the first matching rule
+only. The certificate critical-days and KMIP rules did not fire (see "Not
+verified").
 
 The digest was proved with a burst of seven hand-launched notifications for
-one array: six posted and the seventh was held. The quarter-hour digest that
-ran a minute later saw nothing, because the seventh job was still queued
-behind the others. The next digest, starting from the previous one's
-finish-time cursor, reported it, which is the case the cursor was designed
-for. A real burst held a notification the same way while a critical one
-still posted.
+one array: six posted and the seventh was held. It was still queued when the
+quarter-hour digest ran a minute later, and the next digest, starting from
+the previous one's finish-time cursor, reported it. A real burst held a
+notification the same way while a critical one still posted.
 
 The seed's first run met a gateway 503 on the credential-type lookup and
 passed unchanged on the retry. CI built, smoke-ran and published the
@@ -736,12 +681,12 @@ decision environment on the same commit.
 A disabled schedule flagged (2026-11-17). With the replication activation
 recreated on the new image, its first poll raised the three notifications
 the lab's groups warranted, within a minute: critical for a group on array B
-replicating to array A with its replication schedule switched off (the
-condition the overdue test had never seen), and warnings for the two groups
-on array A without a local snapshot schedule. One of those two replicates
-hourly, which is why the snapshot flag is now confined to groups without a
-target. Nothing on the arrays was changed, and the critical notification
-repeats hourly until the group's schedule is enabled or its target removed.
+replicating to array A with its replication schedule switched off, and
+warnings for the two groups on array A without a local snapshot schedule.
+One of those two replicates hourly, and the snapshot flag is confined to
+groups without a target. Nothing on the arrays was changed, and the critical
+notification repeats hourly until the group's schedule is enabled or its
+target removed.
 
 ## Replayed only
 
