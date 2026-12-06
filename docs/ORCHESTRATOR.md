@@ -7,13 +7,11 @@ consume the events are orchestrator/capacity_reclaim_approval.json and
 orchestrator/replication_overdue_approval.json (orchestrator/README.md).
 
 The contract follows the upstream Syntara documentation and the 1.3.1
-API. The bridge is tested against `tests/mock_orchestrator.py`, from the
-unit test and from ansible-rulebook 1.3.2 replaying one event through the
-real capacity rules (`tests/replay_capacity.yml`), and end to end against
-the upstream orchestrator code at the tag Red Hat ships as the 2026.8
-release (API 1.3.1): token, post, 202, workflow execution, approval and
-reclaim, and the replication route through its approval to the replicated
-snapshot ("Verified against a live orchestrator" below;
+API. The bridge is tested against `tests/mock_orchestrator.py`, by the
+unit test and by ansible-rulebook 1.3.2 replaying one event through the
+capacity rules (`tests/replay_capacity.yml`). Both routes also run end to
+end against the upstream orchestrator code at the tag Red Hat ships as the
+2026.8 release ("Verified against a live orchestrator" below;
 docs/VERIFICATION.md is the dated ledger). What no run has exercised is
 listed under "Limitations".
 
@@ -32,7 +30,7 @@ else stays in EDA: polling, the gates (`maintenance_active`,
 `automation_users`, the per-site switches), the throttles, notifications,
 the QoS cap and the replication actions.
 
-`orchestrator_enabled` (vars) is the switch:
+`orchestrator_enabled` (vars) is the switch. For the capacity rule:
 
 - `false` (default): the rule writes a request file and the
   approvals webhook ruleset answers it (`capacity_request.yml`,
@@ -41,11 +39,13 @@ the QoS cap and the replication actions.
   whole event to the EDA trigger named by `orchestrator_paths.capacity`.
   No request file is written and the approvals webhook is idle for that
   rule. The request, the approval and the reclaim happen in the
-  orchestrator workflow: an `aap_job_template` node raises the capacity
-  request with the event's fields as `extra_vars`, an `approval` node
-  waits, and an `aap_job_template` node runs the reclaim with the request
-  job's artifacts (`request_id`, `candidates`), the event's `array` and the
-  constants `rebuild_from_artifacts`, `reclaim_action` and `approver`.
+  orchestrator workflow (orchestrator/README.md, "The definitions").
+
+For the replication rule, `false` leaves an overdue or stuck group to
+`replication_auto_replicate_now` (replicate now, or notify only). `true`
+posts the event to the trigger named by `orchestrator_paths.replication`,
+except for an array in maintenance or a group with no members, which only
+notify.
 
 The switch is a literal in the rule's condition (`vars.orchestrator_enabled
 == true` / `== false`), because rulebook conditions take no filters or
@@ -56,16 +56,15 @@ The capacity rule has a 24 hour per-array throttle, the replication rule
 one hour per array and protection group. A handoff that fails (the
 orchestrator is down, the token is refused, the service account is not
 bound) is recorded as a warning and is not retried until the throttle
-window has passed. Nothing is written locally in that case unless
-`orchestrator_fallback_local` is on. Watch the alert log for
-`orchestrator_post` records with `severity: warning`.
+window has passed. Nothing is written locally in that case, unless it is
+a capacity event and `orchestrator_fallback_local` is on. Watch the alert
+log for `orchestrator_post` records with `severity: warning`.
 
 An approval the orchestrator is waiting for is decided in its UI, or from
-Slack through `slack/approval_bot.py`. The bot lists the pending approvals
-(`GET /api/v1/approvals?status=pending`) and decides one with
-`PATCH /api/v1/approvals/{id}` (`status`, and `decision_notes` naming the
-Slack user). The decision is recorded under the bot's own orchestrator
-identity (slack/README.md).
+Slack through `slack/approval_bot.py`, which records the decision under
+the bot's own orchestrator identity with the Slack user in the notes
+(slack/README.md; the two API calls are in orchestrator/README.md,
+"Checked against a live instance").
 
 ## The contract
 
@@ -152,10 +151,9 @@ The replication route sends the same envelope with `event_type`
 `frequency_ms`, `last_completed`, `since_last_completed_s`, `overdue`,
 `schedule_disabled_with_targets`, `snapshot_schedule_enabled`,
 `snapshot_frequency_ms`, `snapshot_schedule_disabled`, `stuck` and
-`in_progress` (the transfer under way, or null). The definition reads `${trigger.event.array}`
-and `${trigger.event.data.pgroup}` for its notifications and the approval
-prompt, and passes `pgroup`, `since_last_completed_s`, `frequency_ms` and
-`in_progress` to the replicate-now job.
+`in_progress` (the transfer under way, or null). What the definition
+passes on to the replicate-now job is in orchestrator/README.md, "Job
+templates and what they must carry".
 
 ### 4. The trigger on the workflow side
 
@@ -194,12 +192,16 @@ Vars (`vars/example.yml`, copied to `vars/local-<site>.yml`):
 | `orchestrator_fallback_local` | `false` | when true, a capacity handoff that produced no execution raises the local request anyway (`capacity_request.yml`), so the approvals webhook can answer it; off because on a platform the request file would live in a job's /tmp |
 | `orchestrator_validate_certs` | `true` | TLS verification for both calls (the orchestrator normally has a real certificate, unlike lab arrays) |
 
-Playbook-only knobs, overridable as extra_vars: `orchestrator_timeout`
-(seconds per call, 30), `orchestrator_max_body_bytes` (1000000) and
-`orchestrator_dedupe` (true: before posting, the executions still open are
-listed and one already handling the same event type, array and scope,
-such as the protection group, makes the record `pending` instead of a
-second post).
+Playbook-only knobs, overridable as extra_vars:
+
+- `orchestrator_timeout`: seconds per call, 30.
+- `orchestrator_max_body_bytes`: 1000000.
+- `orchestrator_dedupe`: true. Before posting, the playbook lists the
+  executions still open (paused or running). When one already carries the
+  same event type, array and scope (the protection group, volume, pod or
+  component the event names), nothing is posted and the record says
+  `pending` with that execution's id; a second post would raise a second
+  approval. A listing that fails is not fatal: the post goes ahead.
 
 Environment (`env.example`): `AO_CLIENT_ID` and `AO_CLIENT_SECRET`, the
 client credentials of an orchestrator service account. The playbook reads
@@ -224,9 +226,9 @@ account` credential type, which injects `AO_CLIENT_ID` and
 `AO_CLIENT_SECRET` as environment variables and `orchestrator_url` as an
 extra var (aap/README.md). On a containerized platform a job's execution
 environment reaches an orchestrator on the same host only as
-`https://host.containers.internal:<port>`; the host's own address and
-loopback both point back at the container. That is the URL the credential
-carries. The capacity activation handing a live event over is recorded in
+`https://host.containers.internal:<port>`, because the host's own address
+and loopback both point back at the container; give the credential that
+URL. The capacity activation handing a live event over is recorded in
 docs/VERIFICATION.md ("Exercised on a platform").
 
 ## The alert-log record
@@ -241,15 +243,18 @@ One line per handoff, whatever happened, kind `orchestrator_post`:
 {"time": "...", "kind": "orchestrator_post", "severity": "warning", "array": "array-a", "event_type": "purefa_capacity", "webhook_path": "fa_capacity", "stage": "size_check", "status": null, "execution_id": "", "reason": "body of 1100401 bytes exceeds the 1000000 byte limit; not sent", "body_bytes": 1100401}
 ```
 
-`stage` is where it stopped: `size_check`, `token` or `post`. `reason` is
-the orchestrator's problem-details `detail` when there is one, else the
-uri module's one-line message. The record never holds the token, the
-client secret or the body.
+`stage` is where it stopped: `size_check`, `token`, `pending` or `post`.
+A `pending` record (an open execution is already handling the event, see
+`orchestrator_dedupe`) has `severity: info`, `status: null` and that
+execution's id. `reason` is the orchestrator's problem-details `detail`
+when there is one, else the uri module's one-line message. The record
+never holds the token, the client secret or the body.
 
 ## Running the mock
 
 `tests/mock_orchestrator.py` is a standard-library HTTP server with the
-two endpoints and `GET /healthz`. From the repository root:
+two endpoints, the executions list the bridge reads before posting and
+`GET /healthz`. From the repository root:
 
 ```
 python tests/mock_orchestrator.py --port 8800 --client-id nx_sa_demo \
@@ -289,18 +294,17 @@ envelope as one line in the record file.
 `tests/unit/test_orchestrator_bridge.py` does the same without a shell.
 It serves the mock in a thread on a free port, checks the mock's own
 answers (200, 401, 403, 413, 202), then runs the playbook with
-`ansible-playbook` for the accepted case, a wrong secret, an unbound path,
-an unreachable orchestrator (a closed port; recorded as `status: -1`), an
-oversize event and missing credentials, and checks that neither the
+`ansible-playbook` for the accepted case, a second event while the first
+execution is open (`pending`), a wrong secret, an unbound path, an
+unreachable orchestrator (a closed port; recorded as `status: -1`), an
+oversize event and missing credentials. It also checks that neither the
 secret nor any issued token appears in the playbook output. The playbook
-cases are skipped when `ansible-playbook` is not on the PATH. It runs in
-about ten seconds.
+cases are skipped when `ansible-playbook` is not on the PATH.
 
 ## Security notes
 
 - Both HTTP tasks run with `no_log`; the playbook logs only the status and
-  the execution id. The credentials come from the environment and the
-  token from memory; nothing is cached.
+  the execution id.
 - TLS verification defaults to on for the orchestrator calls, unlike the
   array calls (`SECURITY.md`); set `orchestrator_validate_certs: false`
   only for a lab instance with a self-signed certificate.
@@ -308,9 +312,9 @@ about ten seconds.
   numbers, never credentials. The orchestrator keeps the payload in its
   audit log and Temporal history, so treat those stores as holding your
   array names.
-- A 403 means the service account exists but is not bound to the trigger;
-  a 401 on the token call means the credential is wrong, disabled or
-  expired. Both are recorded, never retried in a loop.
+- A 401 on the token call means the credential is wrong, disabled or
+  expired; a 403 on the post means the service account exists but is not
+  bound to the trigger. Both are recorded and wait for the rule's throttle.
 
 ## Verified against a live orchestrator
 
@@ -343,8 +347,8 @@ dated entry. What each stage does:
   `set_stats` surface as `${capacity_request.artifacts.*}` (`request_id`,
   `at_risk_array`, `candidate_count`, `candidates`) and its job URL as
   `job_url`. The condition evaluates `true`, **FlashArray - notify** runs,
-  and the approval node creates an approval for the `admins` group
-  carrying the prompt from the definition and pauses the execution
+  and the approval node creates an approval for its approver groups,
+  carrying the prompt from the definition, and pauses the execution
   (`approval_pending: true`, `status: paused`).
 - **After approval.** Granted in the orchestrator UI (the approval record
   carries `decision: approved`, who decided and when), the execution
@@ -354,26 +358,21 @@ dated entry. What each stage does:
   `rebuild_from_artifacts` as a boolean). Candidates that are members of a
   protection group snapshot are refused by the array and nothing is
   eradicated (`result: refused`); the rejected-branch notify is skipped and
-  the execution completes. This is the outcome the controller-tier
-  workflow of aap/README.md reaches through its own approval node.
+  the execution completes. The controller-tier workflow of aap/README.md
+  reaches the same outcome through its own approval node.
 - **The replication route.** `orchestrator/replication_overdue_approval.json`
   is imported and published the same way. The bridge posts an overdue
   event for the protection group replicating between the two arrays (202,
-  an execution); the execution notifies, pauses at its one-hour approval,
-  and on approval **FlashArray - replicate now** runs with the event
+  an execution). The execution notifies and pauses at its one-hour
+  approval; on approval **FlashArray - replicate now** runs with the event
   array's credential, creates the immediate replicated snapshot and
   publishes its artifacts, which the closing notify reads. The closing
   notify of the definition in the tree reads `outcome` and `changed`; that
   text rests on the artifact cross-check in the unit tests, not on an
-  execution here, and the job requesting nothing for a group with no
-  volumes ran as a platform job (docs/VERIFICATION.md). A definition that reads an artifact the job does not
-  publish fails at that node at run time, not at validation; the unit
-  tests therefore cross-check artifacts against `set_stats`, and a
-  corrected definition is published as the next version with the
-  definition in the publish body. An approval decided from Slack through
-  `slack/approval_bot.py` is recorded with the Slack user in its decision
-  notes; an approval nobody decides within the hour expires and fails the
-  execution at the approval node (orchestrator/README.md, "Placeholders").
+  execution here. docs/VERIFICATION.md records the rest: the job
+  requesting nothing for a group with no volumes, an approval decided
+  from Slack, and an approval that expires undecided
+  (orchestrator/README.md, "Placeholders").
 
 ### Running the upstream compose beside a containerized platform
 
@@ -387,7 +386,7 @@ the platform uses. Three deployment notes:
   for the host. Point the AAP integration at a small TCP relay container
   on the stack's network that forwards to that alias, add the relay's name
   to `APP_INTEGRATION_URL_ALLOWED_HOSTS`, and recreate the API and worker
-  containers for the variable to take.
+  containers for the variable to take effect.
 - The compose gives the worker services an `extra_hosts` entry that points
   the name `syntara` at the host (development mode, with the API outside
   containers). With the API in a container and its host port moved, the
@@ -408,9 +407,9 @@ the platform uses. Three deployment notes:
   and the problem-details shape of error answers. The mock implements
   them as the upstream documentation describes and the unit test covers
   them against the mock.
-- A failed handoff leaves no local request unless
-  `orchestrator_fallback_local` is true; by default the alert-log warning
-  is the only trace.
+- A failed handoff is not retried inside the rule's throttle window, and
+  by default the alert-log warning is its only trace ("What moves, what
+  stays").
 - Two routes are wired, capacity and overdue replication. Another one
   (anomaly, say) follows the same pattern: a key under
   `orchestrator_paths`, a rule guarded by `vars.orchestrator_enabled ==

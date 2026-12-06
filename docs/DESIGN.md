@@ -36,7 +36,7 @@ The leverage is not drift polling. It is three ideas:
 
 | Signal | Endpoint(s) | Event fields | Min REST |
 | --- | --- | --- | --- |
-| Alerts | `/alerts` with `state != closed`, diffed locally; the plugin derives the opened / updated / reopened / closing / closed transitions itself (`/alerts/events` wants alert ids, see [Traps](#6-traps)) | code, severity, state, component_type/name, actual, expected, issue, summary, action, knowledge_base_url | 2.0 |
+| Alerts | `/alerts` with `state != closed`, diffed locally into opened / updated / reopened / closing / closed transitions (`/alerts/events` wants alert ids, see [Traps](#6-traps)) | code, severity, state, component_type/name, actual, expected, issue, summary, action, knowledge_base_url | 2.0 |
 | Config changes | `/audits` (cursor on `time`) | user, user_interface, origin, command, subcommand, arguments, system_event | 2.0 |
 | Hardware | `/hardware`, `/drives`, `/controllers` | status != ok, temperature, voltage, speed, identify_enabled, controller mode/mode_since | 2.0 |
 | Capacity | `/arrays/space` (history), `/volumes/space` | used, data_reduction, snapshot space, per-volume delta | 2.0 |
@@ -53,7 +53,7 @@ Forward both into tickets.
 | Transport | How | Latency | Customer needs |
 | --- | --- | --- | --- |
 | Pull | `purefa_events`: one asyncio source plugin polling N arrays, seven signals each on its own interval, one asyncio task per signal, SDK calls in a thread pool, one py-pure-client client per array rebuilt after a failure, every REST call bounded by `request_timeout` | poll interval | a read-only API token per array |
-| Push | `purefa_syslog`: UDP and TCP on one port (default 5140; 514 needs root or a capability); RFC 3164 headers with or without a priority (the array sends none) and RFC 5424 headers; the `purity.audit`, `purity.alert` and `purity.test` programs kept and the controllers' other system log (which the array also forwards) dropped; the array's own service accounts counted as automation (`system_users`); audit lines parsed into fields (user, command, action, result, interface, session, location) in both layouts Purity writes. `syslog.yml` raises the fast notification for a human's action and for alerts; the REST plugin owns the full record | sub-second | a syslog target on the array |
+| Push | `purefa_syslog`: UDP and TCP on one port (default 5140; 514 needs root or a capability), RFC 3164 headers with or without a priority and RFC 5424 headers. It keeps the `purity.audit`, `purity.alert` and `purity.test` programs and drops the controllers' other system log, which the array also forwards. It counts the array's own service accounts as automation (`system_users`) and parses audit lines into fields in both layouts Purity writes. `syslog.yml` raises the fast notification for a human's action and for alerts; the REST plugin owns the full record | sub-second | a syslog target on the array |
 | Zero custom code | native OpenMetrics exporter (Purity//FA 6.7+) -> `prometheus/flasharray.rules.yml` -> Alertmanager -> `ansible.eda.alertmanager` with the `plain_text` filter -> `alertmanager.yml` | scrape + rule eval | an existing Prometheus |
 
 The Prometheus rules cover hardware and drive status, capacity and
@@ -66,9 +66,7 @@ the same playbooks by alert name:
 - `FlashArrayCapacityHigh` raises the approval request,
 - every other firing alert (drive health and days-to-full among them)
   notifies with the `domain` label in the detail,
-- resolved alerts are logged.
-
-No code from this project runs on the array side of that path.
+- resolved alerts are recorded at info.
 
 `ansible.eda` ships alertmanager, webhook, kafka, journald, file_watch,
 url_check, tick, generic, pg_listener and cloud queue sources. There is no
@@ -97,17 +95,17 @@ design intent.
   reported. The automation's own changes are logged.
 - Git webhook source: a signed push applies the baseline forward to every
   array (`playbooks/apply_baseline.yml`); the audit stream reconciles
-  backward. A Kubernetes-style reconciler with the collection as actuator.
-- Security posture in the baseline: management access, network access and TLS
-  policies, SSO/SAML, lockout, eradication config, SafeMode retention, scored
-  against secure-by-default. `config_drift.yml` ships the poll-based form for
-  NTP, DNS, LDAP, SafeMode/eradication and admin auth settings (NTP and DNS
-  reapplied, the rest notify), and watches the alert watchers against the
+  backward. Together they are a Kubernetes-style reconciler with the
+  collection as actuator.
+- Security posture: `config_drift.yml` ships the poll-based form for NTP,
+  DNS, LDAP, SafeMode/eradication and admin auth settings. NTP and DNS are
+  reapplied; the rest notify. It also checks the alert watchers against the
   baseline, every certificate's days to expiry and each KMIP server's test.
-  The wider posture score is design intent.
+  A wider posture score in the baseline (management access, network access
+  and TLS policies, SSO/SAML, lockout, eradication config and SafeMode
+  retention, scored against secure-by-default) is design intent.
 - Scheduled full reconcile: `tick` -> collection playbook in check/diff mode
-  against desired state, changed tasks becoming drift events. Design intent;
-  not in the shipped rulebooks.
+  against desired state, changed tasks becoming drift events. Design intent.
 
 ### 4.2 Let the array hold the thresholds and the baseline
 
@@ -133,27 +131,28 @@ design intent.
   (`alert_runbooks`, `alert_runbook.yml`) to notify, ticket, or ticket plus
   per-code tasks under `playbooks/runbooks/<code>.yml`, carrying the array's
   own action text and knowledge base link. The map falls through from code
-  to component type to default; unknown codes take the default entry.
-  Code 13 (NTP) reapplies the baseline servers through a per-code runbook.
+  to component type to default. Code 13 (NTP) reapplies the baseline
+  servers through a per-code runbook.
 - The alert lifecycle is read from the array. `closing` is the resolved
   signal (a resolved alert sits in `closing` for a day before `closed`), and
   the rulebook notifies once, at one severity below the alert's, with the
-  time it was open. An alert whose severity rises is routed again.
+  time it was open. An alert whose severity rises, or that the array
+  reopens, is routed again.
 - A hardware component that leaves the issue set clears the identify LED the
   loop lit. One that comes back is a new episode with an hourly window of its
   own, lit and recorded at once; a component flapping every poll is reported
   every poll.
 - The pairing of a lit LED with its fault lives in the plugin's memory: a
   component that recovers while the activation is down keeps its LED until
-  the next recovered event or a hand. A ledger of the LEDs the loop lit, held
-  on the array, is design intent.
+  the next recovered event, or until someone clears it by hand. A ledger of
+  the LEDs the loop lit, held on the array, is design intent.
 - Time-boxed remote assist (`purefa_ra`): design intent; `health.yml` logs
   remote-assist events.
-- Controller failover or port down: `health.yml` notifies, and so does a
-  host's path state as the array sees it (`port_connectivity`: degraded,
-  critical, recovered) for hosts with volumes connected. Host-side checks
-  on Linux multipath, vSphere paths and Cinder backends, and switch-side
-  checks via network collections, are design intent.
+- Controller failover: `health.yml` notifies. It also notifies
+  on a host's path state as the array sees it (`port_connectivity`:
+  degraded, critical, recovered) for hosts with volumes connected.
+  Host-side checks on Linux multipath, vSphere paths and Cinder backends,
+  and switch-side checks via network collections, are design intent.
 
 ### 4.4 Replication becomes an RPO contract
 
@@ -170,27 +169,28 @@ Every action sits behind a per-site switch (`replication_auto_replicate_now`,
   instead and an approval with a one-hour window gates the snapshot
   (`orchestrator/replication_overdue_approval.json`). The group's schedule
   is never touched; one extra snapshot is sent. A group with no members is
-  never overdue and a transfer of it that is stuck is only notified; the
-  playbook reads the group before it snapshots, and one with no volumes,
-  its own or those of its hosts and host groups, gets no request, only a
-  record saying so.
+  never overdue, and a stuck transfer of one is only notified. The playbook
+  reads the group before it snapshots: a group with no volumes (its own or
+  those of its hosts and host groups) gets no request, only a record saying
+  so.
 - A protection group whose replication schedule is off while it has a
   target, or a local group (no target) whose snapshot schedule is off while
   it has members: a notification (critical and hourly for the first,
-  warning and daily for the second), silent inside a maintenance window. `overdue` cannot see
-  either, since it needs an enabled schedule, and the schedule is still
-  never touched. `purepgroup` is among the example governed commands, so a
-  human's schedule change is reported by change control.
+  warning and daily for the second), silent inside a maintenance window.
+  `overdue` cannot see either, since it needs an enabled schedule. The
+  schedule is never touched. `purepgroup` is among the example governed
+  commands, so a human's schedule change is reported by change control.
 - Protection posture: the `protection` signal lists every volume with no
   protection group (directly, through a host or through a host group) and
   no replicated pod, the volumes with local snapshots only, the groups with
-  members but no SafeMode and those below the retention minimum, and the
-  members removed since the last poll; `replication.yml` notifies, daily
-  per array for the standing conditions and hourly for removed members,
-  behind `protection_require_safemode` and `protection_require_replication`
-  where a site may not want the rule. A stretched pod is availability, not
-  protection, and does not count. The signal emits one event per finding
-  beside the per-array summary, so each rule fires on its own event.
+  members but no SafeMode, the groups below the retention minimum, and the
+  members removed since the last poll. `replication.yml` notifies daily per
+  array for the standing conditions and hourly for removed members. The
+  SafeMode and local-snapshots-only rules are off until a site sets
+  `protection_require_safemode` and `protection_require_replication`. A
+  stretched pod is availability, not protection, and does not count. The
+  signal emits one event per finding beside the per-array summary, so each
+  rule fires on its own event.
 - Array connection `partially_connected`: the replication signal reads
   `/array-connections/path` and the failed paths are notified; paused or
   unhealthy links likewise.
@@ -214,23 +214,26 @@ Every action sits behind a per-site switch (`replication_auto_replicate_now`,
   `orchestrator/dr_failover_failback.json`): behind one approval, demote
   the link's source pod with quiesce and promote the target pod once the
   link reports the copy complete, so the link reverses and the target
-  serves production; behind a second approval the same move runs the other
-  way. Hosts are moved outside the workflow. Before it demotes, the
-  switchover tags the source pod `eda/planned_work`; the plugin reads the
-  tag as planned work on the link's events from both arrays, and the
-  replication rulebook logs instead of paging. The workflow also holds an
-  Alertmanager silence on the replica-link rules for both arrays, expired
-  once the switchover's notify has gone out. A demotion leaves the pod's
-  prior state in a destroyed `<pod>.undo-demote.<n>` pod, and the module
-  refuses to demote the pod again while one exists; the switchover job
-  eradicates that pod first when `eradicate_undo_demote` is true (the
-  workflow sets it, a run by hand chooses). An unplanned failover, with the
-  source array unreachable, is the promote alone (`dr_promote.yml`).
+  serves production. Behind a second approval the same move runs the other
+  way. Hosts are moved outside the workflow.
+- Planned work does not page. Before it demotes, the switchover tags the
+  source pod `eda/planned_work`; the plugin reads the tag as planned work
+  on the link's events from both arrays, and the replication rulebook logs
+  instead of paging. The workflow also holds an Alertmanager silence on the
+  replica-link rules for both arrays, expired once the switchover's notify
+  has gone out.
+- A demotion leaves the pod's prior state in a destroyed
+  `<pod>.undo-demote.<n>` pod, and the module refuses to demote the pod
+  again while one exists. The switchover job eradicates that pod first when
+  `eradicate_undo_demote` is true (the workflow sets it, a run by hand
+  chooses).
+- An unplanned failover, with the source array unreachable, is the promote
+  alone (`dr_promote.yml`).
 
 ### 4.5 Capacity turns into trend and approval
 
-- Days-to-full from space history; top growers from volume space deltas;
-  what is pending eradication as the reclaim candidates.
+- The trend is the array's own (4.2): days-to-full and top growers. The
+  reclaim candidates are what is pending eradication.
 - Snapshot sprawl against policy: design intent.
 - Every destructive action sits behind an approval. Standalone, a capacity
   breach writes a request file (`capacity_request.yml`: request id
@@ -242,8 +245,8 @@ Every action sits behind a per-site switch (`replication_auto_replicate_now`,
   reports anything the array refuses.
 - On Ansible Automation Platform the webhook ruleset gives way to a
   controller workflow that `aap/seed.yml` creates (request job, manual
-  approval node, reclaim), launched by hand, while the platform capacity
-  rulebook runs the request job template on its own. With
+  approval node, reclaim) and that is launched by hand. The platform
+  capacity rulebook runs the request job template on its own. With
   `orchestrator_enabled` the event goes to the automation orchestrator
   instead ([ORCHESTRATOR.md](ORCHESTRATOR.md)); `orchestrator_fallback_local`
   raises the local request when a handoff produced no execution.
@@ -261,14 +264,16 @@ Every action sits behind a per-site switch (`replication_auto_replicate_now`,
   limit before), the telemetry signal reads them back as `eda_capped`, and
   the lift removes them, so a rulebook restart loses nothing.
 - A member of a volume group that carries its own limit cannot take one: the
-  array keeps volume and group QoS exclusive, and that is exactly where sites
-  put the workloads that matter (database, VMware, Cinder groups). The
+  array keeps volume and group QoS exclusive, and such groups are where
+  sites put the workloads that matter (database, VMware, Cinder groups). The
   telemetry signal stamps `volume_group` and `volume_group_qos` on the event,
-  so the rulebook routes before launching anything, and `qos_cap_scope` says
-  what happens: notify (the default); cap the group instead (the same tags on
-  the group plus the hot member's name, lifted the same way: the lift follows
-  that member's quiet polls, and the other members only learn that their
-  group is capped); or try the volume and record the array's refusal.
+  so the rulebook routes before launching anything. `qos_cap_scope` says
+  what happens:
+  - `notify` (the default): a warning, nothing capped;
+  - `vgroup`: cap the group instead. The group takes the same tags plus
+    the hot member's name, and the lift follows that member's quiet polls.
+    The other members only learn that their group is capped;
+  - `volume`: try the volume and record the array's refusal.
 - Cinder-backed volumes: retype to another backend instead. Design intent.
 
 ### 4.7 Composite rule for the bad day
@@ -285,9 +290,8 @@ shortened. The rule carries no throttle: ansible-rulebook rejects
 
 ### 4.8 Suppression and a dead man's switch
 
-- An active maintenance window is stamped on every alert, audit, hardware and
-  replication event as `maintenance_active`, from one cached
-  `/maintenance-windows` read per array, so every remediation rule gates on
+- An active maintenance window is stamped on the events as
+  `maintenance_active` ([Gates](#5-gates)), so a remediation rule gates on
   it without cross-signal facts.
 - A maintenance window created (seen in the audit stream) silencing
   Alertmanager or ServiceNow: design intent.
@@ -297,11 +301,11 @@ shortened. The rule carries no throttle: ansible-rulebook rejects
 - The pager paths are tested, not assumed. Once a week every array tests its
   own (`playbooks/self_check.yml`, a controller schedule on the platform): a
   test e-mail to its alert watchers, a `purity.test` line to its syslog
-  servers (which the syslog rulebook records on receipt) and its phone-home
-  test, with one record per destination and a failed job on a broken path.
-  Every night the automation checks itself the same way
-  (`playbooks/definitions_check.yml`): the orchestrator's published
-  definitions and the activations' extra vars against the repository.
+  servers, which the syslog rulebook records on receipt, and its phone-home
+  test. Each destination gets one record, and a broken path fails the job.
+  Every night `playbooks/definitions_check.yml` checks the automation
+  itself: the orchestrator's published definitions and the activations'
+  extra vars against the repository.
 
 ### 4.9 The record, the pager and the approver
 
@@ -315,24 +319,25 @@ shortened. The rule carries no throttle: ansible-rulebook rejects
   approval events with their links into the platform.
 - A burst is a digest. Past `digest_burst_threshold` notifications from one
   array inside `digest_window_minutes`, `notify.yml` records and holds
-  instead of posting (critical ones still post unless `digest_hold_critical`),
-  and `digest.yml`, on a tick standalone or the seed's quarter-hour schedule
-  on the platform, posts one message per array for what was held. The log
-  keeps every record; the pager gets one page.
+  instead of posting (critical ones still post unless
+  `digest_hold_critical`). `digest.yml` posts one message per array for
+  what was held, on a tick standalone and on the seed's quarter-hour
+  schedule on the platform. The log keeps every record; the pager gets one
+  page.
 - A pager is not an approver. The two approval queues (the orchestrator's
   approvals and the controller's workflow approvals) are decided in their
   UIs or from the channel through `slack/approval_bot.py`, a Socket Mode bot
   (`slack/README.md`). The bot posts every pending approval as a card with
   Approve and Reject buttons and carries the click back under its own
-  orchestrator or controller identity, with the Slack user in the
-  orchestrator's decision notes (the controller's approval call has no notes
-  field; the bot's log records the user) and an allow-list of who may click
-  ([SECURITY.md](../SECURITY.md)). It keeps the approval from dying quietly:
-  reminders in the card's thread at half and ninety percent of the window,
-  the card rewritten with the outcome when the approval ends, and a critical
-  message plus a critical notify record when nobody decided and the
-  execution failed. Its cards survive a restart. Mail and ServiceNow are
-  design intent; the notify playbook is where they go.
+  orchestrator or controller identity. An allow-list says who may click
+  ([SECURITY.md](../SECURITY.md)). The Slack user goes into the
+  orchestrator's decision notes; the controller's approval call has no
+  notes field, so the bot's log records the user.
+- The bot keeps an approval from dying quietly: it reminds the channel
+  before the window closes, rewrites the card with the outcome, and pages
+  and records an approval nobody decided. Its cards survive a restart.
+- Mail and ServiceNow are design intent; the notify playbook is where they
+  go.
 
 ## 5. Gates
 
@@ -340,9 +345,9 @@ Each remediation passes the gates its event allows; the table in
 [What it does](../README.md#what-it-does) shows them per rulebook.
 
 - `maintenance_active` on the event, from one cached `/maintenance-windows`
-  read per array: carried by alert, audit, hardware and replication events,
-  not by config or telemetry events, so the NTP and DNS reapply and the QoS
-  cap run inside a window.
+  read per array. Alert, audit, hardware, host-connectivity, replication
+  and protection events carry it. Config and telemetry events do not, so
+  the NTP and DNS reapply and the QoS cap run inside a window.
 - `automation_users`, so the audit-driven rules never react to the
   automation's own changes.
 - Per-site switches `qos_auto_cap`, `activecluster_auto_prefer` and
@@ -352,25 +357,23 @@ Each remediation passes the gates its event allows; the table in
   have no switch.
 - State that must survive a restart lives on the array or in a file, never
   in a rulebook fact.
-- Run twice: every playbook behind a template reads before it writes and
-  leaves an array already where it should be alone, reporting changed false
-  and the reason. An orchestrator retries a node whose launch the gateway
-  answered with an error, so duplicates are a fact of the platform, not a
-  corner case. Names minted per run (snapshot suffixes, request ids, drill
-  copies) are keyed on the launch or guarded by a cooldown, and the bridge
-  asks the orchestrator for an execution already handling the event before
-  it posts.
+- Run twice: every playbook behind a template reads before it writes. An
+  array already in the wanted state is left alone, and the job reports
+  changed false and the reason. An orchestrator retries a node whose launch
+  the gateway answered with an error, so duplicates are a fact of the
+  platform, not a corner case. Names minted per run (snapshot suffixes,
+  request ids, drill copies) are keyed on the launch or guarded by a
+  cooldown. The bridge (`playbooks/orchestrator_post.yml`) asks the
+  orchestrator for an execution already handling the event before it posts.
 
 ## 6. Traps
 
-- ansible-rulebook's own limits (no filters or arithmetic in conditions, a
-  literal `once_within` that cannot sit on a multi-event condition, one
-  untemplated `--vars` file, `run_playbook` copying only the playbook's
-  directory, `localhost` in the inventory) are listed in
+- ansible-rulebook's own limits on conditions, `once_within`, `--vars`,
+  `run_playbook` and the inventory are listed in
   [HARDWARE_NOTES.md](HARDWARE_NOTES.md).
-- `/alerts/events` is not an event log on REST 2.46 or 2.59; both want alert
-  ids. The alerts signal diffs `/alerts` with `state != closed` and derives
-  the opened / updated / reopened / closing / closed transitions itself.
+- `/alerts/events` is not an event log: it wants alert ids on REST 2.46 and
+  2.59 alike, so the alerts signal diffs `/alerts` and derives the
+  transitions itself ([HARDWARE_NOTES.md](HARDWARE_NOTES.md)).
 - Per-array tokens: a read-only role for the source plugin, a write role only
   for the remediation credential, both in the platform's credential store
   ([SECURITY.md](../SECURITY.md)).
@@ -382,13 +385,13 @@ Each remediation passes the gates its event allows; the table in
 - Scale: one plugin instance polls N arrays with one REST client per array.
   Two arrays are verified; larger fleets are untested.
 - Event text is plain text. The event sources break template markers and
-  the vault header in every string they emit and the `plain_text` filter
-  does the same on the stock listener sources, so an alert summary, an
-  audit's arguments or a webhook body reaches a rule or a playbook as plain
-  text. A rule string that opens
-  with a field is one `| pprint` expression and a playbook keeps stored
-  text with `| string`, so a field reaches the playbook as the value it was
-  and the record as its text ([SECURITY.md](../SECURITY.md)).
+  the vault header in every string they emit, and the `plain_text` filter
+  does the same on the stock listener sources. An alert summary, an audit's
+  arguments or a webhook body therefore reaches a rule or a playbook as
+  plain text. A rule string that opens with a field is one `| pprint`
+  expression and a playbook keeps stored text with `| string`, so a field
+  reaches the playbook as the value it was and the record as its text
+  ([SECURITY.md](../SECURITY.md)).
 
 ## 7. Deployment
 
@@ -400,12 +403,12 @@ rulebooks and playbooks as plain files. The base image ships
 ansible-rulebook, ansible-core and aiohttp.
 
 EDA Controller activations resolve custom event sources from the collections
-in the image, so the rulebooks name theirs by FQCN. On the platform they run
-as the generated variants under `extensions/eda/rulebooks/platform/`, where
-`run_playbook` becomes `run_job_template` and the tick-driven DR drill gives
-way to a controller schedule the seed creates, beside the weekly self-check
-and the nightly definitions check (`aap/README.md`,
-[PACKAGING.md](PACKAGING.md)).
+in the image, so the rulebooks name theirs by FQCN. On the platform the
+rulebooks run as the generated variants under
+`extensions/eda/rulebooks/platform/`, where `run_playbook` becomes
+`run_job_template`. The tick-driven DR drill gives way to a controller
+schedule the seed creates, beside the weekly self-check and the nightly
+definitions check (`aap/README.md`, [PACKAGING.md](PACKAGING.md)).
 
 The Slack approval bot runs as one more container beside the listeners
 (`slack/README.md`). Socket Mode means it opens an outbound websocket and

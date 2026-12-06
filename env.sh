@@ -38,7 +38,7 @@ if [ -f "$VENV/bin/activate" ]; then
   source "$VENV/bin/activate"
 elif ! command -v ansible-rulebook >/dev/null 2>&1; then
   echo "env.sh: no virtualenv at $VENV and ansible-rulebook is not on PATH;" \
-    "create venv/ (README, Running it) or set FAEDA_VENV" >&2
+    "create venv/ (README, Quick start) or set FAEDA_VENV" >&2
   return 1 2>/dev/null || exit 1
 fi
 

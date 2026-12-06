@@ -57,9 +57,10 @@ AO_URL               orchestrator API base, e.g. https://orchestrator:18000;
                      unset = orchestrator approvals are not watched
 AO_UI_URL            where the "open" link points (default AO_URL)
 AO_VERIFY_CERTS      true (default) or false
-AO_CLIENT_ID / AO_CLIENT_SECRET   a service account with the approval:decide
-                     permission, or
-AO_USERNAME / AO_PASSWORD_FILE    a user login (the password read from a file)
+AO_USERNAME / AO_PASSWORD_FILE    a user login (the password read from a file),
+                     the identity that can decide, or
+AO_CLIENT_ID / AO_CLIENT_SECRET   a service account, which can list the
+                     approvals but cannot decide them
 AAP_HOST             platform gateway, e.g. https://aap.example.com; unset =
                      controller approvals are not watched
 AAP_UI_URL           where the controller "open" link points (default AAP_HOST)

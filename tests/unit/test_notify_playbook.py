@@ -1,3 +1,5 @@
+# Copyright 2026 Everpure, Inc.
+# SPDX-License-Identifier: Apache-2.0
 """playbooks/notify.yml writes every record to the alert log and posts to
 Slack only at or above the severity floor (default warning)."""
 

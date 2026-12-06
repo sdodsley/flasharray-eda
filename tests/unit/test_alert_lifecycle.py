@@ -1,3 +1,5 @@
+# Copyright 2026 Everpure, Inc.
+# SPDX-License-Identifier: Apache-2.0
 """The alert lifecycle: the plugin stamps age, resolution time, the severity
 below and a severity rise on alert events and emits a recovered event when a
 hardware component leaves the issue set; the rulebooks notify at closing,

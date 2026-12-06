@@ -11,8 +11,8 @@ unless stated.
 
 - `/audits` rejects a filter on `time` ("Unknown attribute"). The audits
   signal fetches records newest first in pages of `audit_batch` (default
-  200, up to ten pages per poll) and applies the time cursor locally; more
-  than that since the last poll is reported as a `purefa_poll_error`
+  200, up to ten pages per poll) and applies the time cursor locally. More
+  than ten pages since the last poll is reported as a `purefa_poll_error`
   ("audit_batch overflow") and the oldest records are skipped.
 - `/alerts/events` is not an event log: it answers "Must specify an alert
   ID(s)" on REST 2.46 and on REST 2.59 (Purity//FA 6.12.4) alike. The
@@ -38,15 +38,16 @@ unless stated.
 - History resolutions are fixed: 30 s, 5 min, 30 min, 2 h, 8 h, 1 day.
   Anything else is "Invalid resolution".
 - Maintenance windows accept 3600 to 172800 seconds, not minutes.
-- The self-test endpoints (`playbooks/self_check.yml`) answer with
-  `TestResult` rows: at REST 2.54 `component_name`, `component_address`,
-  `destination`, `test_type`, `success`, `result_details`, `description`,
-  `enabled` (older releases say `result`).
+- The self-test endpoints that `playbooks/self_check.yml` calls answer with
+  `TestResult` rows. At REST 2.54 a row has `component_name`,
+  `component_address`, `destination`, `test_type`, `success`,
+  `result_details`, `description` and `enabled`; older releases say `result`
+  for `success`.
   - `GET /alert-watchers/test` needs explicit watcher names and tests a
-    named watcher even when it is disabled (`test_type`
-    `send-test-email`); an array with no SMTP relay answers 400 "No SMTP
-    relay host configured." for any watcher, so an enabled watcher on
-    such an array has never received a mail.
+    named watcher even when it is disabled (`test_type` `send-test-email`).
+    An array with no SMTP relay answers 400 "No SMTP relay host configured."
+    for any watcher, so an enabled watcher on such an array has never
+    received a mail.
   - `GET /syslog-servers/test` answers one row per server, sent by one
     controller, with "verification of successful transmission is done at
     the destination." The array does not confirm receipt; the listener's
@@ -62,24 +63,23 @@ unless stated.
   looks at the frequency alone takes a disabled schedule for a live one.
 - A protection group's members come from three endpoints
   (`/protection-groups/volumes`, `/protection-groups/hosts`,
-  `/protection-groups/host-groups`), one call each for every group at once;
-  a volume connected through a host or a host group that is a member is
+  `/protection-groups/host-groups`), one call each for every group at once.
+  A volume connected through a host or a host group that is a member is
   protected without appearing in the volume list. `/connections` carries
   both `host` and `host_group` for a host-group connection.
 - A host's `port_connectivity.status` is `healthy`, `unhealthy` (details
-  such as "Uneven") or `critical` (details often empty); a host object with
-  no volumes connected (`connection_count` 0) reads `critical` too, which is
-  why the host signal considers hosts with connections only.
+  such as "Uneven") or `critical` (details often empty). A host object with
+  no volumes connected (`connection_count` 0) reads `critical` too, so the
+  host signal considers hosts with connections only.
 - A certificate's `valid_to` is epoch milliseconds; `status` is
   `self-signed` or `imported`, and the two VASA certificates sit beside the
-  management one. `/kmip/test` answers per server; an array with no KMIP
-  server configured returns an empty list, not an error.
+  management one.
+- `/kmip/test` answers per server; an array with no KMIP server configured
+  returns an empty list, not an error.
 - An alert watcher's `minimum_notification_severity` is absent from the
-  model at REST 2.46 and present on newer arrays, so the config event carries
-  it as null there; the watcher rules use the counts and the names only.
-- `match_multiple_rules: true` on a ruleset has no effect on the platform:
-  its engine fires the first matching rule per event only, so a signal
-  whose poll can show several findings emits one event per finding.
+  model at REST 2.46 and present on newer arrays, so the config event
+  carries it as null at 2.46; the watcher rules use the counts and the names
+  only.
 - Transfers that completed before the poller started have no `started`; the
   DR drill picks the latest `completed`.
 - Connections to a stretched pod's volumes list the peer array's hosts as
@@ -87,54 +87,56 @@ unless stated.
 - Volume and array performance samples are not taken at the same instant;
   a volume's IOPS share of the array is clamped to 100 %.
 - Purity logs NTP changes as `purearray setattr --ntpserver`, not `purentp`.
-- A pod's `link_source_count` counts the replica links that feed it (the pod
-  is their target) and `link_target_count` the links it feeds. `dr_promote.yml`
-  and `dr_demote.yml` therefore accept a pod only with a source count above
-  zero and an inbound link. Demoting with quiesce discards the writes made
-  while the pod was promoted; the source pod is never touched.
-- Pods take tags on Purity//FA 6.10.6 (REST 2.46) through `GET /pods/tags`,
-  and the SDK carries `put_pods_tags_batch` and `delete_pods_tags` from
-  REST 2.39 (an older array polls without the marker). The planned-work
-  marker the switchover sets (`eda/planned_work`, an ISO time, beside
-  `eda/planned_work_note`) lives there, and the plugin reads the `eda`
-  namespace once per replication poll.
-  - A demoted pod refuses tag changes (`PUT /pods/tags/batch` on the
-    replica link's target answers "Invalid operation on demoted pod"), so
-    the marker goes on the promoted source pod and the plugin applies it
-    to the link's other side itself. Once the switchover has demoted that
-    pod the tag cannot be cleared either, so the plugin stops honouring it
-    after `planned_work_max_age` (15 minutes).
+- A pod's `link_source_count` counts the replica links that feed it (the
+  pod is their target) and `link_target_count` the links it feeds.
+  `dr_promote.yml` and `dr_demote.yml` therefore accept a pod only with a
+  source count above zero and an inbound link. Demoting with quiesce
+  discards the writes made while the pod was promoted; the source pod is
+  never touched.
+- Pods take tags on Purity//FA 6.10.6 (REST 2.46): `GET /pods/tags` reads
+  them, and the SDK carries `put_pods_tags_batch` and `delete_pods_tags`
+  from REST 2.39. The planned-work marker the switchover sets lives there
+  (`eda/planned_work`, an ISO time, beside `eda/planned_work_note`). The
+  plugin reads the `eda` namespace once per replication poll; an array older
+  than REST 2.39 polls without the marker.
+  - A demoted pod refuses tag changes: `PUT /pods/tags/batch` on the replica
+    link's target answers "Invalid operation on demoted pod". The marker
+    therefore goes on the promoted source pod, and the plugin applies it to
+    the link's other side itself. Once the switchover has demoted that pod
+    the tag cannot be cleared either, so the plugin stops honouring it after
+    `planned_work_max_age` (15 minutes).
   - Pod tags travel with the replica link: the demoted side shows the
     marker without being written, and clearing the tags on the promoted
     pod clears the peer's copy within a minute.
-  - During a planned switchover both arrays report the link `quiescing`
-    and then `quiesced` for about a minute, the state the replication
-    rulebook pages on when nothing marks the work as planned.
+  - During a planned switchover both arrays report the link `quiescing` and
+    then `quiesced` for about a minute. The replication rulebook pages on
+    those states when nothing marks the work as planned.
 - Demoting a pod leaves `<pod>.undo-demote.<n>` behind: a destroyed pod
-  holding the pod's state from before the demotion, found with
-  `GET /pods?names=<pod>.undo-demote.*&destroyed=true` (a pattern that
-  matches nothing is a 400 "No matching pods found", not an empty list).
+  holding the pod's state from before the demotion.
+  `GET /pods?names=<pod>.undo-demote.*&destroyed=true` finds it; a pattern
+  that matches nothing is a 400 "No matching pods found", not an empty
+  list.
   - Its eradication timer is the array's `disabled_delay` from
-    `eradication_config` (288 hours on one verified array, 192 on another)
-    even though the pod reports manual eradication enabled, where a
-    `<pod>.relink` pod gets the 24-hour `enabled_delay`. An undo-demote
-    pod left by demoting a promoted target pod can carry the 24-hour delay
-    instead; what decides it is not established.
+    `eradication_config` (288 hours on one verified array, 192 on another),
+    even though the pod reports manual eradication enabled; a `<pod>.relink`
+    pod gets the 24-hour `enabled_delay`. An undo-demote pod left by
+    demoting a promoted target pod can carry the 24-hour delay instead; what
+    decides it is not established.
   - The array allows a second demotion while such pods exist and adds
-    another; the `purefa_pod` module of everpure.flasharray 1.46 refuses it
-    ("undo-demote pod not being eradicated"), which every repeated
-    switchover inside that window meets. `dr_switchover.yml` and
-    `dr_demote.yml` eradicate them first when `eradicate_undo_demote` is
-    true (both orchestrator workflows set it). everpure.flasharray 1.47.0
-    gives the module an `eradicate_undo` option that does the same inside
-    the demote; once a release carries it the playbook's own step can give
-    way to it.
+    another. The `purefa_pod` module of everpure.flasharray 1.46 refuses it
+    ("undo-demote pod not being eradicated"), so every repeated switchover
+    inside the eradication delay meets that refusal. `dr_switchover.yml` and
+    `dr_demote.yml` eradicate the pods first when `eradicate_undo_demote` is
+    true, which both orchestrator workflows set.
+  - everpure.flasharray 1.47.0 gives the module an `eradicate_undo` option
+    that does the same inside the demote; once a release carries it the
+    playbooks' own step can give way to it.
 - NTP faults are slow to alert on 6.10.6. NTP servers pointed at an
   unroutable address raise no alert for at least 26 minutes, and pausing
   and resuming a pod replica link raises none at all; alert 13 ("Time sync
   failure", "server not synchronized") comes hours later and stays open
   while a controller's ntpd is down. A test that needs a real alert needs
-  a fault the array treats as one; the pod stretch above is the quick one.
+  a fault the array treats as one, such as the pod stretch above.
 - Setting the NTP servers to another address and back restarts ntpd and
   takes an open alert 13 to `closing` within a minute. `purefa_ntp` makes
   no change when the servers already match, so runbook 13 as written
@@ -153,10 +155,10 @@ sends a `purity.test` line):
 - Lines have no `<PRI>`, so no syslog severity or facility; the hostname is
   the controller's (`<array>-ct0`), and the program carries a pid
   (`purity.audit[211234]:`). The array name is in the message text.
-- The `purity.test` line carries the array's own `UTC Time`, so the
-  receipt record the syslog rulebook writes shows the array's clock
-  against the listener's; an array with a stuck ntpd stamps its test lines
-  behind the time they arrive.
+- The header timestamp is the array's local time without a year; the
+  message's `UTC Time` is the one to record. It is the array's own clock,
+  so an array with a stuck ntpd stamps its lines behind the time they
+  arrive.
 - Every CLI, GUI and REST command is one `purity.audit` line in the layout
   `[user (local)]@array(array-id) command arguments. Message ID: N UTC
   Time: <ISO> Array Name: <array>`; REST calls appear as the CLI command
@@ -172,17 +174,18 @@ sends a `purity.test` line):
   counts both as automation (`system_users`, auth source `system`), so the
   human-action rule stays quiet for them.
 - `purity.test` lines read `INFO [pure_middleware] This is a test message
-  generated by Pure Storage FlashArray. UTC Time: <date> Array Name: <array>`.
+  generated by Pure Storage FlashArray. UTC Time: <date> Array Name:
+  <array>`. The receipt record the syslog rulebook writes shows that
+  `UTC Time` against the listener's clock.
 - `purity.alert` lines read `<LEVEL> <subject> [<code>]<description>  A Pure
   Storage Support case has not been created for this alert. Please contact
   Pure Storage Support if you need further assistance.  Severity: <Word>
   UTC Time: <Mon DD HH:MM:SS> Array Time: <local> Array Name: <array>
   Domain: <domain> Knowledge Base Article: <url> Suggested Action: <text>`,
-  one line per alert. The line's `UTC Time` is the array's clock, so a
-  skewed array stamps it behind the arrival time, and the line for an
-  alert that closes within milliseconds (pod offline on peer, critical)
-  does not always arrive. The listener parses the layout into fields and
-  grades the event by the `Severity` word.
+  one line per alert. The line for an alert that closes within
+  milliseconds (pod offline on peer, critical) does not always arrive. The
+  listener parses the layout into fields and grades the event by the
+  `Severity` word.
 - A PATCH of a syslog server's URI from `tcp://` to `udp://` leaves the
   controllers' TCP connections up; delete and recreate the server to make
   the array switch transport.
@@ -190,8 +193,6 @@ sends a `purity.test` line):
   them when the connection is back: the lines from an 80-minute listener
   outage arrive within two minutes of the listener's return, in order,
   with their original `UTC Time` fields.
-- The header timestamp is the array's local time without a year; the
-  message's `UTC Time` is the one to record.
 
 ## OpenMetrics exporter (Purity//FA 6.7+)
 
@@ -228,45 +229,46 @@ The native exporter the Prometheus rules are written for, as served on
 
 - `purefa_pgsnap` forbids `now` together with `remote`; `remote: true` on
   its own is the immediate replicated snapshot.
-- Volume QoS and volume group QoS are exclusive. A member of a group with
-  a limit is refused its own ("Cannot set rate limits on individual volumes
+- Volume QoS and volume group QoS are exclusive. A member of a group with a
+  limit is refused its own ("Cannot set rate limits on individual volumes
   inside volume groups with rate limit."), a group with a limited member
   cannot be given one, and a limited volume cannot move into a limited
-  group; an explicit 100000000 counts as a limit, unlimited reads back as
-  null. `/volume-groups/tags` exists at REST 2.54 (the SDK has get, put
-  batch and delete for them), so a group cap keeps its state on the group
-  the way a volume cap does on the volume.
+  group. An explicit 100000000 counts as a limit; unlimited reads back as
+  null.
+- `/volume-groups/tags` exists at REST 2.54 (the SDK has get, put batch and
+  delete for them), so a group cap keeps its state on the group the way a
+  volume cap does on the volume.
 - `purefa_volume` takes `iops_qos: 0` to clear a limit and rejects the
-  array's own "no limit" value 100000000. Through 1.46 it sends that
-  maximum for 0, so the volume reads `iops_limit: 100000000` (100M in the
-  GUI) rather than the `null` a volume that never had a limit reads;
-  1.47.0 sends the empty string through the SDK's `QosPatch` model
-  (py-pure-client 1.86.0 or later), which removes the limit. On 6.10.6,
-  `PATCH /volumes` with `qos.iops_limit` set to `""` removes the limit
-  (reads null again), `null` is ignored, `0` is refused ("IOPS limit or
-  floor must be between 100 and 100M"). `qos_cap.yml` treats 100000000 and
-  null alike as "no previous limit" and removes a limit through the SDK
-  with `Qos.construct(iops_limit="")` (construct, because the client's own
-  validation refuses the empty string) until a release of the collection
-  carries the module fix.
+  array's own "no limit" value 100000000.
+  - Through 1.46 the module sends that maximum for 0, so the volume reads
+    `iops_limit: 100000000` (100M in the GUI) rather than the `null` a
+    volume that never had a limit reads. Release 1.47.0 sends the empty
+    string through the SDK's `QosPatch` model (py-pure-client 1.86.0 or
+    later), which removes the limit.
+  - On 6.10.6, `PATCH /volumes` with `qos.iops_limit` set to `""` removes
+    the limit (it reads null again), `null` is ignored and `0` is refused
+    ("IOPS limit or floor must be between 100 and 100M").
+  - `qos_cap.yml` treats 100000000 and null alike as "no previous limit".
+    Until a release of the collection carries the module fix, it removes a
+    limit through the SDK with `Qos.construct(iops_limit="")` (`construct`,
+    because the client's own validation refuses the empty string).
 - A volume's `usec_per_read_op` is the array's service time, not the
   initiator's: 4k random reads that take 2.7 ms on a VM over one iSCSI
   path read 69 µs on the array, and 1 MiB reads that take 16 ms read 200 to
   330 µs. A load generator on a slow link cannot make a volume look hot
-  to the telemetry signal; an IOPS cap on that volume is visible at once
+  to the telemetry signal. An IOPS cap on that volume is visible at once
   in the volume's own `reads_per_sec` (1000 to 500 to 1000 as the limit is
   set and cleared).
 - A protection group snapshot on a group with no members fails (400,
-  "Protection group has no volumes to snapshot"), and so does one on a
-  group whose only member is a host with no connected volumes;
-  `protect_now.yml` reports those groups as failures and
-  `replicate_now.yml` reads the group first and requests nothing. A
-  destroyed volume stays in
-  `/protection-groups/volumes` until it is eradicated but leaves the
-  group's `volume_count` at once, and the schedule of an emptied group
-  takes no snapshot and writes no audit record. Eradicating a snapshot
-  in a SafeMode-protected group is refused by the array; the reclaim reports
-  the refusal and never forces it.
+  "Protection group has no volumes to snapshot"), and so does one on a group
+  whose only member is a host with no connected volumes. `protect_now.yml`
+  reports those groups as failures; `replicate_now.yml` reads the group
+  first and requests nothing.
+- A destroyed volume stays in `/protection-groups/volumes` until it is
+  eradicated but leaves the group's `volume_count` at once. The schedule of
+  an emptied group takes no snapshot and writes no audit record.
+- The array refuses to eradicate a snapshot in a SafeMode-protected group;
+  `capacity_reclaim.yml` reports the refusal and never forces it.
 
 ## Identity and audit attribution
 
@@ -283,9 +285,9 @@ The native exporter the Prometheus rules are written for, as served on
   (`lag_ms > rpo * 1000`); actions can. The plugin therefore emits the
   booleans and counts the rules need: `drive_issue_count`, `rpo_breached`,
   `days_to_full_known`, `baseline_known`.
-- `--vars` takes one file and `-e` is that file; values in it are not
-  templated. The e2e scripts therefore concatenate the vars file and a
-  fixture into one document and substitute the fixture placeholders with
+- `--vars` takes one file (`-e` is its short form), and values in the file
+  are not templated. The e2e scripts therefore concatenate the vars file and
+  a fixture into one document and substitute the fixture placeholders with
   `sed`.
 - `throttle.once_within` must be a literal and is rejected on a multi-event
   (`all`) condition; `anomaly.yml` carries no throttle and its 15 minute
@@ -311,14 +313,14 @@ The native exporter the Prometheus rules are written for, as served on
   plugin or filter change reaches `run.sh` only after `make collection`.
 - An event filter is `main(event, **args)` in the source's process, run on
   every event before the ruleset's queue (before the built-in filter that
-  adds `meta.source`, `meta.received_at` and `meta.uuid`); one with no
+  adds `meta.source`, `meta.received_at` and `meta.uuid`). A filter with no
   arguments is written `- <fqcn>: {}`.
 
 ## Containerized Ansible Automation Platform
 
-Facts about the 2.7 containerized topology the seed and the activations
-are written around; [aap/README.md](../aap/README.md) installs and operates
-the deployment.
+Facts about the 2.7 containerized topology the seed and the activations are
+written around; [aap/README.md](../aap/README.md) describes how to seed and
+operate the deployment.
 
 - A job's execution environment reaches a service on the platform host
   only as `host.containers.internal`; the host's own address and loopback
@@ -335,30 +337,29 @@ the deployment.
   that window answers 400 "activation with this name already exists". A
   tool that deletes and recreates waits out the name, not just the id.
 - While activations restart the gateway answers an occasional 5xx to a
-  create the controller has in fact carried out, so a retry's "already
-  exists" can be the activation it just made under a new id rather than
+  create the controller has in fact carried out. A retry's "already exists"
+  can therefore be the activation it just made, under a new id, rather than
   the name window; a tool looks the name up after every failed create.
-  The controller hands extra_var back re-serialised with sorted keys and
+- The controller hands `extra_var` back re-serialised with sorted keys and
   without the credential-injected vars, so compare parsed vars, never the
   text.
 - A delete can lose its answer the same way, and its retry is refused
   with 404 or 409; judge a delete by the id leaving the list. The
   activations list answers the same occasional 5xx; retry it like a 502.
-- An activation created while several others are still starting can fail
-  its readiness check ("Activation is unresponsive. Readiness check for
-  ansible-rulebook timed out") a few times before it runs; the on-failure
-  restart policy carries it, sometimes through several instances.
 - The replicate-now and protect-now cooldowns compare a snapshot's
   array-side `created` with the controller's clock, so an array whose clock
   is off shifts them by the skew (an array with an open NTP alert can run
   36 minutes behind). Keep the arrays on NTP, which the config-drift loop
   and alert 13 watch.
 - A decision environment created through the API defaults to the pull
-  policy `always`; an activation on a locally loaded image then fails to
+  policy `always`. An activation on a locally loaded image then fails to
   start with "x509: certificate is valid for <platform host>, not
-  localhost", the worker's pull of `localhost/...` meeting the registry's
-  certificate. `pull_policy: missing`, which the seed sets, uses the
-  loaded image.
+  localhost", because the worker's pull of `localhost/...` meets the
+  registry's certificate. `pull_policy: missing`, which the seed sets, uses
+  the loaded image.
+- `match_multiple_rules: true` on a ruleset has no effect on the platform:
+  its engine fires the first matching rule per event only, so a signal
+  whose poll can show several findings emits one event per finding.
 - `ansible.eda.rulebook_activation` cannot modify an activation; the
   enabled flag is the one thing a seed can set on an existing one, so the
   seed enforces it on every run and a site keeps it true once the
@@ -376,63 +377,63 @@ the deployment.
     has the proof).
 - EDA server 1.3.13 runs at most twelve activations at once
   (`MAX_RUNNING_ACTIVATIONS`, the containerized installer's
-  `eda_max_running_activations`); the next one waits as `pending` with
-  "Wait for a worker to be available", and the cap is shared by every
-  project on the platform. EDA server 1.3.15 has no such setting and runs
-  twenty-five. An activation must connect its rulebook
-  within `RULEBOOK_READINESS_TIMEOUT_SECONDS` (60); on a host whose load
-  average is well above its CPU count the start fails with "Activation is
-  unresponsive. Readiness check for ansible-rulebook timed out" and the
-  restart policy tries again, each attempt holding a slot. While the host
-  is that busy the gateway answers API calls with 502, 503 and also 403,
-  so a tool that reads the platform retries all three.
+  `eda_max_running_activations`). The next one waits as `pending` with "Wait
+  for a worker to be available", and the cap is shared by every project on
+  the platform. EDA server 1.3.15 has no such setting and runs twenty-five.
+- An activation must connect its rulebook within
+  `RULEBOOK_READINESS_TIMEOUT_SECONDS` (60). One created while several
+  others are still starting, or on a host whose load average is well above
+  its CPU count, fails the check ("Activation is unresponsive. Readiness
+  check for ansible-rulebook timed out"). The on-failure restart policy
+  tries again, sometimes through several instances, each attempt holding a
+  slot. While the host is that busy the gateway answers API calls with 502,
+  503 and also 403, so a tool that reads the platform retries all three.
 - A rootless container's restart policy (`always`, `unless-stopped`) is
   applied after a reboot only by the user's `podman-restart.service`
-  (`podman start --all --filter should-start-on-boot=true`); with the
-  service disabled every such container stays exited after a reboot,
-  which is how the approval bot, Prometheus, Alertmanager and the
-  automation orchestrator's own containers were found. The platform's
-  containers have systemd user units of their own and come back without
-  it.
-- The EDA API's activation list declares one name filter, `name=`, and it
-  is a case-insensitive substring match (`django_filters.CharFilter` with
-  `lookup_expr="icontains"` in eda-server's
-  `src/aap_eda/api/filters/activation.py`), not an exact one;
-  `name__startswith`, `name__istartswith` and `search` are undeclared and
-  ignored, so they return every activation on the platform. A reader that
-  asks for a name keeps only the rows named exactly so, and a loop that
-  enables, disables or deletes "our" activations picks them out by name
-  itself. On a platform shared with another project, a seed that enforces
-  its enabled flag over the unfiltered list disables the other project's
-  activations too. The list also takes about ten seconds whatever the
-  page size (no database time: the view's own work, with 25 activations),
-  at the gateway's limit, and a list the gateway times out ejects the API
-  upstream for a while, so every reader gets 503s; a `name=` query and a
-  single-object read answer in about a second, which is how the seed and
-  the audit read activations.
+  (`podman start --all --filter should-start-on-boot=true`). With the
+  service disabled every such container stays exited after a reboot, which
+  here means the approval bot, Prometheus, Alertmanager and the automation
+  orchestrator's own containers. The platform's containers have systemd user
+  units of their own and come back without it.
+- The EDA API's activation list declares one name filter, `name=`, and it is
+  a case-insensitive substring match, not an exact one
+  (`django_filters.CharFilter` with `lookup_expr="icontains"` in
+  eda-server's `src/aap_eda/api/filters/activation.py`). `name__startswith`,
+  `name__istartswith` and `search` are undeclared and ignored, so they
+  return every activation on the platform.
+  - A reader that asks for a name keeps only the rows named exactly so, and
+    a loop that enables, disables or deletes "our" activations picks them
+    out by name itself. On a platform shared with another project, a seed
+    that enforces its enabled flag over the unfiltered list disables the
+    other project's activations too.
+  - The unfiltered list takes about ten seconds whatever the page size,
+    which is at the gateway's limit (no database time: the view's own work,
+    with 25 activations). A list the gateway times out ejects the API
+    upstream for a while, so every reader gets 503s. A `name=` query and a
+    single-object read answer in about a second, which is how the seed and
+    the audit read activations.
 - After a host reboot the EDA activation worker marks an instance that had
   already reached its restart ceiling as failed ("exited with code 143 ...
   has reached the maximum number of restarts, restart policy is not
-  applicable") and does not restart it, and the restarts it does attempt
-  can meet the websocket proxy before it is ready ("server rejected
-  WebSocket connection: HTTP 502") and fail; a restart by id afterwards
-  succeeds. Containers started at boot by the user's units also lose
-  podman's view of their root mount (`podman inspect` shows no MergedDir,
-  `podman exec --user <name>` fails with "no matching entries in passwd
-  file", a healthcheck that runs as a named user fails) while the
-  containers themselves run; a numeric user or no user works, and
-  `podman mount <container>` restores the view, until the next time.
-  containers/storage counts the mounted layers in
-  `overlay-layers/mountpoints.json` under the run root; when that file
-  shows none for a store, every podman command that exits runs the overlay
-  driver's cleanup, which lazily unmounts the storage home and with it
-  every container root mount beneath it in the rootless pause namespace
-  (podman issue 30006, open, unfixed through podman 6.2.0). The containers
-  run on; podman has lost their root. `skip_mount_home = "true"` under
-  `[storage.options.overlay]` in a store's configuration leaves the cleanup
-  nothing to unmount for that store's processes; in the user's
-  `~/.config/containers/storage.conf` it covers the default store, which
-  the user's units and shell use.
+  applicable") and does not restart it. The restarts it does attempt can
+  meet the websocket proxy before it is ready ("server rejected WebSocket
+  connection: HTTP 502") and fail; a restart by id afterwards succeeds.
+- Containers started at boot by the user's units lose podman's view of their
+  root mount while the containers themselves run on.
+  - `podman inspect` shows no MergedDir, `podman exec --user <name>` fails
+    with "no matching entries in passwd file", and a healthcheck that runs
+    as a named user fails. A numeric user or no user works, and
+    `podman mount <container>` restores the view, until the next time.
+  - containers/storage counts the mounted layers in
+    `overlay-layers/mountpoints.json` under the run root. When that file
+    shows none for a store, every podman command that exits runs the overlay
+    driver's cleanup, which lazily unmounts the storage home and with it
+    every container root mount beneath it in the rootless pause namespace
+    (podman issue 30006, open, unfixed through podman 6.2.0).
+  - `skip_mount_home = "true"` under `[storage.options.overlay]` in a
+    store's configuration leaves the cleanup nothing to unmount for that
+    store's processes. In the user's `~/.config/containers/storage.conf` it
+    covers the default store, which the user's units and shell use.
 - After a boot the EDA activation worker reconciles the instances that did
   not survive it on its own schedule, seconds or minutes after the API first
   answers; until then every such activation still shows its pre-boot

@@ -18,21 +18,22 @@ It creates nothing on an array and nothing in the automation orchestrator
   first run creates the organization, which needs a platform
   administrator's token; later runs need an organization administrator's
   token. The seed reads the token from the environment and never writes it
-  to a file. `ansible.controller` 4.8.0, the build shipped with the 2.7
-  installer, declares `aap_token` but authenticates with HTTP basic auth
-  only, so set `AAP_USERNAME` and `AAP_PASSWORD` for the same account as
-  well; the gateway and Event-Driven Ansible modules use the token.
+  to a file.
+- `AAP_USERNAME` and `AAP_PASSWORD` for the same account.
+  `ansible.controller` 4.8.0, the build shipped with the 2.7 installer,
+  declares `aap_token` but authenticates with HTTP basic auth only; the
+  gateway and Event-Driven Ansible modules use the token.
 - The `ARRAY_*_URL` / `ARRAY_*_TOKEN` pairs for every array in `aap_arrays`
   (the same names `env.example` uses). The seed refuses to run with an
   array's pair empty.
 - For the orchestrator credential, `AO_URL`, `AO_CLIENT_ID` and
   `AO_CLIENT_SECRET`. The seed skips the orchestrator credentials when
   `AO_CLIENT_ID` is empty. With `AO_CLIENT_ID` set and
-  `aap_definitions_check_schedule` enabled (the default), the vars file
-  must also name `aap_orchestrator_aap_credential`,
-  `aap_orchestrator_aap_integration` and `aap_orchestrator_service_account`
-  (the names `tools/ao_sync.py` resolves the definitions' placeholders
-  with; see "Schedules"); the seed refuses to run without them.
+  `aap_definitions_check_schedule` enabled (the default), the seed refuses
+  to run unless the vars file also names
+  `aap_orchestrator_aap_credential`, `aap_orchestrator_aap_integration`
+  and `aap_orchestrator_service_account`, the names `tools/ao_sync.py`
+  resolves the definitions' placeholders with ("Schedules").
 - For Slack, optionally `SLACK_WEBHOOK_URL` (an incoming webhook, stored as
   a credential on the notify template) and `SLACK_BOT_TOKEN` with
   `SLACK_CHANNEL` (a bot token with `chat:write`, invited to the channel,
@@ -80,7 +81,7 @@ platform API from where it runs.
 | Credential type | `FlashArray fleet` | one input, `arrays`: a JSON list of `{name, fa_url, api_token}`, one entry per array, name as in the inventory; injected as the extra_var `purefa_fleet_json`, from which `playbooks/tasks/resolve_array.yml` picks the array a launch names |
 | Credential type | `FlashArray API` | inputs `fa_url`, `api_token` (secret), `array_name`; injected as the extra_vars `fa_url`, `api_token` and `credential_array`; the playbooks refuse to act on an array other than `credential_array` |
 | Credential type | `Orchestrator service account` | inputs `orchestrator_url`, `client_id`, `client_secret` (secret); injected as the environment variables `AO_CLIENT_ID`, `AO_CLIENT_SECRET` and the extra_var `orchestrator_url` |
-| Credential | `FlashArray fleet - <organization>` | every entry of `aap_arrays`, values from the named environment variables; attached to every job template |
+| Credential | `FlashArray fleet - <organization>` | every entry of `aap_arrays`, values from the named environment variables; attached to every job template that reaches an array |
 | Credentials | `FlashArray - <array>` | one per entry in `aap_arrays`; for launches that pin one array (`credential_names` on an orchestrator node, or the credential prompt) |
 | Credential | `Orchestrator service account - flasharray-eda` | only when `AO_CLIENT_ID` is set |
 | Credential type | `Slack webhook` | one secret input, `webhook_url`; injected as the environment variable `SLACK_WEBHOOK_URL`, which `playbooks/notify.yml` posts to |
@@ -100,15 +101,18 @@ platform API from where it runs.
 
 The names in the job template column are fixed: the orchestrator workflow
 definitions and the platform rulebooks' `run_job_template` actions refer
-to them. `orchestrator/job_templates.txt` lists the nineteen a definition
-or a platform rulebook launches (`FlashArray - apply baseline` is launched
-by people and the git-push ruleset only, `FlashArray - self check`,
-`FlashArray - definitions check` and `FlashArray - digest` by their
-schedules and people), and
+to them. `orchestrator/job_templates.txt` lists the nineteen that a
+definition or a platform rulebook launches, and
 `tests/unit/test_playbook_artifacts.py` checks that `seed.yml` carries
-them. `FlashArray - orchestrator post` runs
-`playbooks/orchestrator_post.yml`; it is created only when the orchestrator
-credential exists and the synced project contains that playbook.
+them. The other four are not in that file: `FlashArray - apply baseline`
+is launched by people and the git-push ruleset only, and
+`FlashArray - self check`, `FlashArray - definitions check` and
+`FlashArray - digest` by their schedules and people.
+
+`FlashArray - orchestrator post` runs `playbooks/orchestrator_post.yml`,
+which must be in the synced project. It is created only when the
+orchestrator credential exists and `aap_seed_orchestrator_template` is
+true (the default).
 
 ## How the array credentials reach the playbooks
 
@@ -126,15 +130,17 @@ with `playbooks/tasks/resolve_array.yml`. It leaves `fa_url` and
 whose `name` is the array the launch names (`target_array`,
 `at_risk_array`, the request's array, the drill's `target_array`) and sets
 `fa_url`, `api_token` and `credential_array` from it. Every job template
-carries this credential, so one template, one workflow copy and one
-orchestrator definition serve every array: the launch variables say which
-array, the credential resolves it. The token list is stored encrypted in
-the platform's credential store, is visible to nobody, and is rotated by
-re-running the seed with `-e aap_update_secrets=true`. `apply_baseline`,
-whose play spans every array, resolves each host's own entry and applies
-every host in the limit; its template is seeded with a limit of
-`localhost` (the play that refreshes the checkout) plus `aap_default_array`,
-and every template prompts for the limit.
+that reaches an array carries this credential, so one template, one
+workflow copy and one orchestrator definition serve every array: the
+launch variables say which array, the credential resolves it. The token
+list is stored encrypted in the platform's credential store, is visible to
+nobody, and is rotated by re-running the seed with
+`-e aap_update_secrets=true`.
+
+`apply_baseline`, whose play spans every array, resolves each host's own
+entry and applies every host in the limit. Its template is seeded with a
+limit of `localhost` (the play that refreshes the checkout) plus
+`aap_default_array`, and every template prompts for the limit.
 
 **One array per launch.** The `FlashArray API` type injects one array's
 pair as the extra_vars `fa_url`, `api_token` and `credential_array`. Extra
@@ -153,29 +159,30 @@ and ends the other hosts instead of failing.
 the `FlashArrays` inventory would also let one job span every array, but
 inventory variables are stored and displayed in clear to anyone with read
 access to the inventory, and sit outside the credential store's rotation
-and audit. The fleet credential keeps the one-job-many-arrays property
-inside the credential store.
+and audit.
 
 ## Images on a containerized platform
 
-The published image is `flasharray-eda-de` under `ghcr.io/sdodsley`
-([docs/PACKAGING.md](../docs/PACKAGING.md), "Published image");
-`aap_eda_de_registry: ghcr.io/sdodsley` makes the seed name it, and the
-platform pulls it with the `missing` policy instead of a hand-loaded one.
+The published decision environment image is `flasharray-eda-de` under
+`ghcr.io/sdodsley` ([docs/PACKAGING.md](../docs/PACKAGING.md), "Published
+image"). With `aap_eda_de_registry: ghcr.io/sdodsley` the seed names it and
+the platform pulls it with the `missing` policy, so nothing is loaded by
+hand.
 
-On a containerized Ansible Automation Platform two image stores matter.
-The controller's task container keeps its own container image store,
-separate from the host user's. The Event-Driven Ansible activation workers
-start activations through the host user's podman service (the workers'
-`CONTAINER_HOST` is that user's podman socket; the worker image carries no
-podman of its own), which the installer runs with a storage configuration
-of its own. An image that exists only in the host user's command-line
-store (for example `localhost/flasharray-eda-ee` built on the same
-machine) fails at job or activation start with "pinging container registry
-localhost": a `localhost/` name the store lacks is pulled from a registry
-called localhost. Either push the image to a registry the platform can
-pull from (the private automation hub counts) and reference it by that
-name, or load it into the stores that need it:
+For an image built on the platform host, two image stores matter on a
+containerized Ansible Automation Platform. The controller's task container
+keeps its own container image store, separate from the host user's. The
+Event-Driven Ansible activation workers start activations through the host
+user's podman service, which the installer runs with a storage
+configuration of its own (the workers' `CONTAINER_HOST` is that user's
+podman socket; the worker image carries no podman). An image that exists
+only in the host user's command-line store (for example
+`localhost/flasharray-eda-ee` built on the same machine) fails at job or
+activation start with "pinging container registry localhost": a
+`localhost/` name the store lacks is pulled from a registry called
+localhost. Either push the image to a registry the platform can pull from
+(the private automation hub counts) and reference it by that name, or load
+it into the stores that need it:
 
     podman save localhost/flasharray-eda-ee:latest \
       | podman exec -i automation-controller-task podman load
@@ -222,11 +229,11 @@ of names.
 
 The request node's artifacts (`request_id`, `at_risk_array`,
 `candidate_count`, `candidates`) are passed to the following nodes as extra
-vars. That is how the reclaim node learns `request_id` and, when
-`request_dir` is not a path shared by both jobs, rebuilds the request from
-`at_risk_array` and `candidates` (see "Paths inside the execution
-environment"). The reclaim node passes `rebuild_from_artifacts: true`;
-without it the playbook refuses a missing request file.
+vars. From them the reclaim node learns `request_id` and, when
+`request_dir` is not a path both jobs share, rebuilds the request ("Paths
+inside the execution environment"). The reclaim node passes
+`rebuild_from_artifacts: true`; without it the playbook refuses a missing
+request file.
 
 Launch permission on `FlashArray - capacity reclaim` is permission to
 eradicate already-destroyed objects, because the reclaim rebuilds its
@@ -238,38 +245,35 @@ The approval node waits `aap_approval_timeout_s` seconds for an approver.
 Denial or timeout takes the failure edge to a warning notify; a failed job
 takes it to a critical one. The reclaim node runs with
 `reclaim_action: eradicate_pending` and records the approver as
-`workflow-approval`; the platform's activity stream holds who approved. The
-request and reclaim nodes run their templates with the fleet credential
-the templates carry, and `at_risk_array` picks the array, so one copy of
-the workflow serves every array.
+`workflow-approval`; the platform's activity stream holds who approved.
 
 ## Schedules
 
 Four things run on the platform's clock, as controller schedules on the
 templates above (`ansible.controller.schedule`). The iCal rules are built
 from `aap_dr_drill_schedule`, `aap_self_check_schedule`,
-`aap_definitions_check_schedule` and `aap_digest_schedule`: the time a
-quoted `HH:MM` in `aap_schedule_timezone`, the weekday an iCal code, the
-digest's `every_minutes` a whole number of minutes. The seed refuses an
-unquoted time, which YAML reads as a number, and an interval that is not a
-positive whole number or is longer than `digest_window_minutes` (the first
-digest, with no earlier digest job to start from, looks back one window and
-would miss the rest of a longer interval). A schedule with
-`enabled: false` is created and never fires. A schedule launches its
-template with the template's extra vars plus its own extra data, and a
-failed job is reported by the template's failure notification
-(`Slack - flasharray-eda` when the bot token is seeded), so a failed drill,
-a broken pager path or a drifted definition reaches the channel with its
-link into the platform.
+`aap_definitions_check_schedule` and `aap_digest_schedule`: the time is a
+quoted `HH:MM` in `aap_schedule_timezone`, the weekday an iCal code, and
+the digest's `every_minutes` a whole number of minutes. The seed refuses
+an unquoted time, which YAML reads as a number. It also refuses an
+interval that is not a positive whole number or is longer than
+`digest_window_minutes`: the first digest has no earlier digest job to
+start from, looks back one window, and would miss the rest of a longer
+interval. A schedule with `enabled: false` is created and never fires.
+
+A schedule launches its template with the template's extra vars plus its
+own extra data. A failed job is reported by the template's failure
+notification (`Slack - flasharray-eda` when the bot token is seeded), so a
+failed drill, a broken pager path or a drifted definition reaches the
+channel with its link into the platform.
 
 - **`FlashArray - DR drill (nightly)`** runs `FlashArray - DR drill` on
   `aap_dr_drills` with `dr_drill_fail_job: true`: a drill that finds no
   completed snapshot to copy from, or whose copy fails, fails the job
   after publishing its artifacts. The standalone replication rulebook
-  drills off a tick that restarts with the rulebook; the platform rulebook
-  leaves that ruleset out (`tools/platform_rulebooks.py` drops tick-only
-  rulesets as it drops webhook-only ones), so on the platform this
-  schedule is the drill. The orchestrator's `dr_drill_schedule.json` runs
+  drills off a tick; the platform rulebook leaves that ruleset out ("The
+  Event-Driven Ansible controller side"), so on the platform this schedule
+  is the drill. The orchestrator's `dr_drill_schedule.json` runs
   the same drill from the orchestrator with a notify on failure; a site
   with both keeps one and disables the other. Two drills at the same hour
   are harmless (the second finds the first's copy in flight and skips) but
@@ -283,49 +287,50 @@ link into the platform.
   holds both ends of that round trip) and its phone-home test
   (`/support/test`, which answers for phone home and remote assist).
   `aap_self_check_tests` picks the tests; `ntp` (`/arrays/ntp/test`) and
-  `snmp_managers` (`/snmp-managers/test`) may be added. One `self_check`
-  record per destination: a failure is critical and, after one retry, fails
-  the job; an array with nothing to test (no enabled watcher, no syslog
-  server) is a warning. A broken pager path is found by the weekly run
-  instead of during an incident.
+  `snmp_managers` (`/snmp-managers/test`) may be added. The job writes one
+  `self_check` record per destination: a failure is critical and, after
+  one retry, fails the job; an array with nothing to test (no enabled
+  watcher, no syslog server) is a warning.
 - **`FlashArray - definitions check (nightly)`** runs
   `playbooks/definitions_check.yml`, two comparisons that write nothing.
   `tools/ao_sync.py --check` compares the orchestrator's published workflow
   definitions against `orchestrator/*.json`, as the service account the
-  orchestrator credential injects (`aap_orchestrator_project` and the
-  `aap_orchestrator_*` names fill the definitions' placeholders); it is
-  skipped when that credential is not seeded. `tools/activation_audit.py`
-  compares the extra vars of each activation named for a platform rulebook file (`FlashArray rulebook - <file>`) against
-  the site vars the seed read (the site file laid over the example file,
-  put on the template as `expected_activation_vars`; the audit renders what
-  each activation should carry from them exactly as the seed does), through
-  the `Platform token - flasharray-eda` credential (the tool takes the
-  gateway and the TLS setting from that credential's environment). The job
-  fails on drift, on a comparison that could not be made, and, with a
-  warning record, when neither could be made. Every seed run refreshes the
+  orchestrator credential injects; `aap_orchestrator_project` and the
+  `aap_orchestrator_*` names fill the definitions' placeholders. This
+  comparison is skipped when that credential is not seeded.
+  `tools/activation_audit.py` compares the extra vars of each activation
+  named for a platform rulebook file (`FlashArray rulebook - <file>`)
+  against the site vars the seed read: the site file laid over the example
+  file, put on the template as `expected_activation_vars`. The audit
+  renders what each activation should carry from them exactly as the seed
+  does. It reads the platform through the `Platform token - flasharray-eda`
+  credential, whose environment also gives it the gateway and the TLS
+  setting. The job fails on drift and on a comparison that was attempted
+  and could not be completed; when neither comparison can be attempted it
+  writes a warning record and does not fail. Every seed run refreshes the
   template's copy of the site vars, so the check says whether the
-  activations match the last seed; "Checking the activations" below is the
-  same comparison by hand, against the site file itself.
+  activations match the last seed; "Checking the activations" is the same
+  comparison by hand, against the site file itself.
 - **`FlashArray - digest (every quarter hour)`** runs `playbooks/digest.yml`
   every `aap_digest_schedule.every_minutes` minutes; it is the platform's
-  half of the burst-to-digest path. `FlashArray - notify` counts, through
-  the controller API with the platform token credential on its template,
-  the array's notify jobs created in the last `digest_window_minutes` and,
-  from `digest_burst_threshold` of them on, records the notification with
-  `held: true` instead of posting it (a critical one is still posted
-  unless `digest_hold_critical` is true; a count the API cannot answer holds
-  nothing). The digest job reads the notify jobs that finished after the
-  previous successful digest's read (its `read_until` artifact; the last
-  window when there is none), keeps those whose artifacts say `held`, and
-  posts one message per array through the Slack webhook credential: the
-  count, the counts per severity and the first five subjects. A notify
+  half of the burst-to-digest path. `FlashArray - notify` counts the
+  array's notify jobs created in the last `digest_window_minutes`, through
+  the controller API with the platform token credential on its template.
+  From `digest_burst_threshold` of them on, it records the notification
+  with `held: true` instead of posting it. A critical one is still posted
+  unless `digest_hold_critical` is true, and a count the API cannot answer
+  holds nothing. The digest job reads the notify jobs that finished after
+  the previous successful digest's read (its `read_until` artifact; the
+  last window when there is none), keeps those whose artifacts say `held`,
+  and posts one message per array through the Slack webhook credential:
+  the count, the counts per severity and the first five subjects. A notify
   job's artifacts exist only once it has finished, so the boundary is a
-  finish time: a job still running when one digest reads the API is read by
-  the next. The three `digest_*` settings sit in `aap_job_extra_vars` and
-  reach both templates; the token the platform token credential holds needs
-  read on the controller's jobs.
-  Standalone, the alerts rulebook runs the same playbook on a tick and both
-  playbooks read the alert log instead of the API.
+  finish time: a job still running when one digest reads the API is read
+  by the next. The three `digest_*` settings sit in `aap_job_extra_vars`
+  and reach both templates; the platform token needs read on the
+  controller's jobs. Standalone, the alerts rulebook runs the same
+  playbook on a tick and both playbooks read the alert log instead of the
+  API.
 
 ## The Event-Driven Ansible controller side
 
@@ -348,9 +353,9 @@ sources and rules, with three differences:
   approvals and the git push) are left out, because on the platform those
   are event streams with their own credentials or the controller-tier
   workflow; `APPROVAL_TOKEN` and `GIT_WEBHOOK_SECRET` are therefore not
-  seeded. The ruleset whose only source is `ansible.eda.tick` (the DR
-  drill) is left out as well: on the platform the drill is the schedule
-  above.
+  seeded. The rulesets whose only source is `ansible.eda.tick` (the DR
+  drill and the notification digest) are left out as well: on the platform
+  those are the schedules above.
 
 The seed creates the decision environment, the project, the three
 credential types with their credentials, and one activation per platform
@@ -360,12 +365,12 @@ lists a rulebook in a subdirectory). Each activation gets:
 
 - as extra vars, the rulebook vars file (`FAEDA_VARS`, else
   `vars/example.yml`) laid over `vars/example.yml`, so a key the site file
-  lacks keeps its default, minus `purefa_arrays` and `config_arrays` (the
-  config and change-control sources fall back to the fleet list), plus
-  `aap_organization`, and minus `orchestrator_url` when the orchestrator
-  credential is attached. The controller refuses an activation whose extra
-  vars and credentials define the same key, so what a credential injects
-  is removed from the file's content;
+  lacks keeps its default, plus `aap_organization`. The controller refuses
+  an activation whose extra vars and credentials define the same key, so
+  what a credential injects is removed: `purefa_arrays` and
+  `config_arrays` (the config and change-control sources fall back to the
+  fleet list), and `orchestrator_url` when the orchestrator credential is
+  attached;
 - the `FlashArray fleet - <organization>` EDA credential, whose type
   injects the arrays list as the variable `purefa_arrays`, the list the
   `purefa_events` source polls, so the plugin needs no environment
@@ -381,14 +386,15 @@ polls one array only.
 
 The activations are **disabled** by default (`aap_eda_activations_enabled:
 false`). `ansible.eda.rulebook_activation` creates an activation enabled
-whatever it is told and cannot modify one afterwards, so the seed sets the
-flag through the enable and disable endpoints on every activation on every
-run, the one thing it can still change. Set it true in the site vars file
-once the decision environment image, with the `sdodsley.flasharray_eda`
-collection in it, is in the activation workers' store, and keep it there:
-a run with the example default disables every running activation. The
-seed enables the activations ten seconds apart; activations started in the
-same second contend for the EDA websocket and some fail their first start.
+whatever it is told and cannot modify one afterwards. The enabled flag is
+the one thing the seed can still change, so every run sets it on every
+activation through the enable and disable endpoints. Set the variable true
+in the site vars file once the decision environment image, with the
+`sdodsley.flasharray_eda` collection in it, is in the activation workers'
+store or in a registry they pull from, and keep it true: a run with the
+example default disables every running activation. The seed enables the
+activations ten seconds apart, because activations started in the same
+second contend for the EDA websocket and some fail their first start.
 
 `aap_alertmanager_url` is the Alertmanager the "FlashArray - Alertmanager
 silence" template talks to, as the execution environment reaches it (on a
@@ -401,16 +407,16 @@ and the switchover goes on.
 
 ## Checking the activations
 
-An activation keeps the extra vars it was created with, and the seed
-renders them from the site file laid over `vars/example.yml`, so a key the
-site file has lost takes the example default (an `orchestrator_url` that
-falls back to `orchestrator.example.com` sends every handoff to the
-placeholder, with nothing but a warning record in a job to show for it).
-Two checks stop that. The seed refuses to render extra vars whose
-`orchestrator_enabled` is true while `orchestrator_url` is still the
-example placeholder (unless the orchestrator credential injects it), and
-`tools/activation_audit.py` compares each activation named for a platform
-rulebook file with what the seed would render today:
+An activation keeps the extra vars it was created with. The seed renders
+them from the site file laid over `vars/example.yml`, so a key the site
+file has lost takes the example default: an `orchestrator_url` that falls
+back to `orchestrator.example.com` sends every handoff to the placeholder,
+with nothing but a warning record in a job to show for it. Two checks stop
+that. The seed refuses to render extra vars whose `orchestrator_enabled`
+is true while `orchestrator_url` is the example placeholder, unless the
+orchestrator credential injects it. And `tools/activation_audit.py`
+compares each activation named for a platform rulebook file with what the
+seed would render from the site file:
 
 ```
 export AAP_TOKEN=...            # a platform token with EDA read (and write for --recreate)
@@ -428,45 +434,47 @@ default `aap_eda_activations_enabled: false` every activation is reported
 disabled and the audit exits 1 until they are enabled.
 
 `--recreate` deletes each activation whose vars differ from the expected
-ones and creates it again with those vars and the same project, rulebook,
-decision environment, credentials, policies and enabled flag (`--enable`
-creates it enabled whatever flag the old one carried, for the activations
-a sweep switched off), waiting for it to run (a create the gateway answers
-with an error but the controller carried out is found by name and kept).
-The gateway's transient answers (5xx, 403, a dropped connection on a
-read) are retried for two minutes (`--retry-minutes` changes that; the
-nightly definitions check passes ten, `definitions_check_retry_minutes`).
-Each expected activation, one per file in `extensions/eda/rulebooks/platform`
-(`--rulebooks`), is read with a `name=` query (a substring filter the audit
-narrows to the exact name) rather than by listing: the list
-takes ten seconds on a busy platform and a list the gateway times out
-ejects the API for a while. An activation the seed has not created yet is
-named as not created, not counted as wrong. A placeholder-only, disabled or
-stopped activation is reported, not recreated, and nothing is recreated
-while the expected vars themselves still carry a placeholder (fix the site
-file first). Each delete and create is printed as it happens, old id and
-new id, because the Rule Audit rows stay under the old id. Run it after
-the seed and after any change to the site file; the nightly
-`FlashArray - definitions check` runs the same comparison from the
-platform against the site vars the last seed run left on its template
-("Schedules").
+ones, creates it again with those vars and the same project, rulebook,
+decision environment, credentials, policies and enabled flag, and waits
+for it to run. `--enable` creates it enabled whatever flag the old one
+carried, for the activations a sweep switched off. A create the gateway
+answers with an error but the controller carried out is found by name and
+kept. A placeholder-only, disabled or stopped activation is reported, not
+recreated, and nothing is recreated while the expected vars themselves
+carry a placeholder (fix the site file first). Each delete and create is
+printed as it happens, old id and new id, because the Rule Audit rows stay
+under the old id.
 
-The plugin counts consecutive failed polls per array and signal and sets
-`escalate: true` on `purefa_poll_error` once they reach its
-`poll_error_escalate` source argument (default 10). The health rulebook
-pages at warning on the first failure of a streak (once an hour per
-array); the other polling rulebooks record theirs at info, which the
-default Slack floor keeps in the alert log, so one unreachable array is one
-page rather than one per rulebook. Every rulebook pages at critical once
-its own streak escalates (once every six hours): a signal that fails on its
-own is worth a page. An unreachable array, a revoked token or a wrong URL
-reaches a person instead of a debug line.
+The gateway's transient answers (5xx, 403, a dropped connection on a
+read) are retried for two minutes; `--retry-minutes` changes that, and the
+nightly definitions check passes ten (`definitions_check_retry_minutes`).
+Each expected activation, one per file in
+`extensions/eda/rulebooks/platform` (`--rulebooks`), is read by name (a
+`name=` query, narrowed to the exact name) and not from the list: the
+list takes ten seconds on a busy platform, and a list the gateway times
+out ejects the API for a while. An activation the seed has not created
+yet is named as not created, not counted as wrong.
+
+Run the audit after the seed and after any change to the site file; the
+nightly `FlashArray - definitions check` runs the same comparison against
+the site vars of the last seed run ("Schedules").
+
+An unreachable array, a revoked token or a wrong URL reaches a person
+instead of a debug line. The `purefa_events` plugin counts consecutive
+failed polls per array and signal and sets `escalate: true` on
+`purefa_poll_error` once they reach its `poll_error_escalate` source
+argument (default 10). The health rulebook pages at warning on the first
+failure of a streak (once an hour per array and signal); the other polling
+rulebooks record theirs at info, which the default Slack floor keeps in
+the alert log, so one unreachable array is one page rather than one per
+rulebook. Every rulebook pages at critical once its own streak escalates
+(once every six hours).
 
 ## Re-running safely
 
-Run the same command again. Objects are matched by name and only
-differences are applied. The seed never deletes anything. What a re-run
-does and does not change:
+Run the same command again. Objects are matched by name, only differences
+are applied, and the seed never deletes anything. What a re-run does and
+does not change:
 
 - `destroy_current_nodes` on the workflow is off by default;
   `-e aap_rebuild_workflow_nodes=true` recreates the nodes, which always
@@ -474,25 +482,23 @@ does and does not change:
 - Secrets cannot be read back from the platform: controller credentials
   are updated only with `-e aap_update_secrets=true`, and EDA credentials
   report changed on every run.
-- `ansible.eda.rulebook_activation` cannot modify an existing activation.
-  To change one (a new rulebook, a new variable in its extra vars), delete
-  it in the UI or through the API and re-run, which recreates only that
-  one. An activation keeps the rulebook and the extra vars it was created
-  with, so a changed rule or a new vars key reaches it the same way (a rule
-  that reads a key the activation's copy of the vars file lacks fails at
-  source start with "is undefined"). A change to a plugin of the collection
-  travels further still: the collection is built into the decision
-  environment, so the image is rebuilt, loaded into the store the
-  activation workers use, and the activation recreated.
+- `ansible.eda.rulebook_activation` cannot modify an existing activation,
+  which keeps the rulebook and the extra vars it was created with. To give
+  one a changed rule or a new vars key, delete it in the UI or through the
+  API and re-run, which recreates only that one; for drifted vars,
+  `tools/activation_audit.py --recreate` does both ("Checking the
+  activations"). A rule that reads a key the activation's copy of the vars
+  file lacks fails at source start with "is undefined". A change to a
+  plugin of the collection travels further: the collection is built into
+  the decision environment, so the image is rebuilt, loaded into the store
+  the activation workers use, and the activation recreated.
 - Every run sets `aap_eda_activations_enabled` on every FlashArray
-  activation (and on those only: the EDA API ignores the name filter on
-  its activation list, so the seed picks them out by name), so a site whose
-  activations are running keeps the key true in its vars file. The seed
-  asks for each expected activation by its full name, one per platform
-  rulebook file, instead of listing them; the API's `name=` filter is a
-  substring match, so the seed keeps the exact match itself. An
-  activation whose rulebook file is gone is left as it is; delete it by
-  hand.
+  activation, so a site whose activations are running keeps the key true
+  in its vars file. The seed touches those activations only: it asks for
+  each expected one by its full name, one per platform rulebook file, and
+  keeps the exact match itself, because the API's `name=` filter is a
+  substring match. An activation whose rulebook file is gone is left as it
+  is; delete it by hand.
 - The two projects are synced when the seed creates them and not on later
   runs, and the job templates do not update the project on launch. After a
   push, sync the controller project (and the EDA project, before recreating
@@ -507,19 +513,29 @@ does and does not change:
 ## After a host reboot
 
 The platform's services come back through their systemd user units, but
-the activations need help: the activation worker marks an instance that
+the activations need help. The activation worker marks an instance that
 had already reached its restart ceiling as failed and does not restart
-it, and the restarts it does attempt can meet the websocket proxy before
-it is ready and fail as well. `tools/activation_restart.py` waits for the
-EDA API (`--wait-minutes`, default 10), then reads each activation named
-for a platform rulebook file and starts every enabled one that is not
-running, waiting for each to run before the next (`--restart-minutes`,
-default 6, `--attempts`, default 3), so the host sees no start storm; it
-reads the platform as the audit does (`AAP_HOSTNAME`, `AAP_TOKEN`,
-`AAP_VALIDATE_CERTS`, or `--url` and `--insecure`) and exits 1 when an
-activation would not start. An activation that is disabled is left alone
-and named in the summary. A user unit ordered after the EDA and gateway
-units runs it at boot:
+it, and the starts it does attempt can meet a websocket path that is not
+ready and fail as well. A post-boot tool starts what the platform left
+behind, and two changes to the platform let the first starts succeed.
+
+**The post-boot tool.** `tools/activation_restart.py` waits for the EDA
+API (`--wait-minutes`, default 10) and pauses. Then, for a watch window
+(`--watch-minutes`, default 10), it reads each activation named for a
+platform rulebook file and starts every enabled one that is not running.
+The window is needed because the activation worker reconciles the
+instances that did not survive the boot on its own schedule, seconds or
+minutes after the API answers, and until then they read as running. The
+tool starts one activation at a time and waits for it to run before the
+next (`--restart-minutes`, default 6), so the host sees no start storm. A
+start that fails is tried again (`--attempts`, default 3), and `--passes`
+(default 2) bounds the passes that restart one activation. A disabled
+activation is left alone and named in the summary.
+
+The tool reads the platform as the audit does (`AAP_HOSTNAME`,
+`AAP_TOKEN`, `AAP_VALIDATE_CERTS`, or `--url` and `--insecure`) and exits
+1 when the API did not answer in time or an activation would not start. A
+user unit ordered after the EDA and gateway units runs it at boot:
 
     [Unit]
     After=automation-eda-api.service automation-eda-daphne.service
@@ -532,37 +548,33 @@ units runs it at boot:
     WantedBy=default.target
 
 The token is read from its file when the unit runs and never stored in
-the unit. Once the API answers the tool pauses, then keeps reading the
-activations for a watch window (`--watch-minutes`, default 10) and
-restarts whatever is not running, because the activation worker reconciles
-the instances that did not survive the boot on its own schedule, seconds
-or minutes after the API answers, and until then they read as running;
-`--passes` (default 2) bounds the restarts tried per activation. Its lines
-are in the system journal under the unit
+the unit. The tool's lines are in the system journal under the unit
 (`journalctl _SYSTEMD_USER_UNIT=<unit>.service`) and its exit status in
 `systemctl --user show <unit> -p ExecMainStatus`; the user's own journal
 may hold nothing.
 
-The tool starts an activation by disabling it and enabling it again, not
-with the restart action. The platform stops restarting an activation
-after five failed starts (`ACTIVATION_MAX_RESTARTS_ON_FAILURE`), and what
-it counts is not the restart count the API shows: a host reboot counts as
-a failed start for every activation, a start that succeeds does not give
-the allowance back, and the restart action leaves the count as it is.
-Enabling a disabled activation resets it. So an activation the tool
-started has its full allowance again, and one that came back without the
-tool keeps the count it had; `--reset` disables and enables every enabled
-activation, one at a time, whether it runs or not, for a platform that has
-been through several reboots.
+**The failed-start allowance.** The platform stops restarting an
+activation after five failed starts
+(`ACTIVATION_MAX_RESTARTS_ON_FAILURE`), and what it counts is not the
+restart count the API shows. A host reboot counts as a failed start for
+every activation, a start that succeeds does not give the allowance back,
+and the restart action leaves the count as it is. Enabling a disabled
+activation resets the count, so the tool starts an activation by disabling
+it and enabling it again. An activation the tool started has its full
+allowance; one that came back without the tool keeps the count it had.
+For a platform that has been through several reboots, `--reset` disables
+and enables every enabled activation, one at a time, whether it runs or
+not.
 
-After a boot the platform starts every activation at once, and two things
-make those first starts fail, each failure spending part of the allowance
-above and running its rulebook long enough to act on what is open.
+**First starts.** After a boot the platform starts every activation at
+once, and two things make those first starts fail. Each failed start
+spends part of the allowance above, and its rulebook still runs long
+enough to act on what is open.
 
-The platform's units have no order among themselves, so the activation
-workers can start the activations before the websocket server listens, and
-the connections are refused. A drop-in for the two activation worker units
-makes them wait for the websocket path:
+First, the platform's units have no order among themselves, so the
+activation workers can start the activations before the websocket server
+listens, and the connections are refused. A drop-in for the two activation
+worker units makes them wait for the websocket path:
 
     # ~/.config/systemd/user/automation-eda-activation-worker-<n>.service.d/10-wait-for-websocket.conf
     [Unit]
@@ -576,16 +588,17 @@ in a default install). The path answers 404 to a plain request once the
 websocket server is up and 502 before; the wait gives up after three
 minutes and lets the worker start.
 
-The websocket server (daphne, the `automation-eda-daphne` container) then
-receives every activation's connection in the same second and allows a
-handshake five seconds (`--websocket_connect_timeout`). It closes the ones
-it has not accepted by then, the proxy answers 502, ansible-rulebook does
-not connect again, and a minute later the start fails with "Activation is
-unresponsive. Readiness check for ansible-rulebook timed out"; with
-twenty-five activations most first starts fail this way and the platform's
-retries clear them over the next minutes. With sixty seconds every
-activation holds its first start. The option belongs to the container's
-command, so the container is created again with it:
+Second, the websocket server (daphne, the `automation-eda-daphne`
+container) receives every activation's connection in the same second and
+allows a handshake five seconds (`--websocket_connect_timeout`). It closes
+the connections it has not accepted by then, the proxy answers 502, and
+ansible-rulebook does not connect again; a minute later the start fails
+with "Activation is unresponsive. Readiness check for ansible-rulebook
+timed out". With twenty-five activations on the platform (this project's
+ten beside another project's) most first starts fail this way, and the
+platform's retries clear them over the next minutes. With sixty seconds
+every activation holds its first start. The option belongs to the
+container's command, so the container is created again with it:
 
     podman inspect automation-eda-daphne --format '{{json .Config.CreateCommand}}'
     systemctl --user stop automation-eda-daphne.service
@@ -614,11 +627,11 @@ shows it).
 ## Verified on a platform
 
 The seed and the controller-tier workflow are exercised on Ansible
-Automation Platform 2.7, containerized growth topology on one RHEL 9
-host, seeded from empty by this playbook (a repeat run reports a change
-only for the EDA credentials, see "Re-running safely"), with the
-execution environment built from `aap/Containerfile.ee` and loaded into
-the controller's task container. The dated ledger is
+Automation Platform 2.7 (containerized growth topology, one RHEL 9 host),
+seeded from empty by this playbook, with the execution environment built
+from `aap/Containerfile.ee` and loaded into the controller's task
+container. A repeat run reports a change only for the EDA credentials
+("Re-running safely"). The dated ledger is
 [docs/VERIFICATION.md](../docs/VERIFICATION.md). What the platform
 deployment shows:
 
@@ -626,39 +639,37 @@ deployment shows:
   `target_array` and `detail`, succeeds and publishes the artifacts
   `record_kind`, `severity` and `array`.
 - `FlashArray - capacity reclaim (controller tier)`, launched with the
-  capacity rule's variables: the request job reads the array's
-  pending-eradication objects, writes the request and the alert record,
-  and publishes `request_id`, `candidate_count` and `candidates`; the
-  workflow pauses at the approval node; the approval records who decided
-  (`approved_or_denied_by`); the reclaim node rebuilds the request from
-  the artifacts (`rebuilt_from: job artifacts`) and asks the array to
-  eradicate the candidates. A snapshot that belongs to a protection group
-  snapshot is refused by the array ("Cannot eradicate volume snapshot
-  because it belongs to a protection group snapshot"); the reclaim records
-  each refusal, eradicates nothing, ends with `result: refused`, and the
-  workflow completes successfully.
+  capacity rule's variables, runs from request to reclaim. The request job
+  reads the array's pending-eradication objects, writes the request and
+  the alert record, and publishes `request_id`, `candidate_count` and
+  `candidates`. The workflow pauses at the approval node, which records
+  who decided (`approved_or_denied_by`). The reclaim node rebuilds the
+  request from the artifacts (`rebuilt_from: job artifacts`). The array
+  refuses a snapshot that belongs to a protection group snapshot ("Cannot
+  eradicate volume snapshot because it belongs to a protection group
+  snapshot"): the reclaim records each refusal, eradicates nothing and
+  ends with `result: refused`, and the workflow completes successfully.
 - Slack: `FlashArray - notify` with the `Slack webhook` credential
-  attached posts the record to the channel (the post task returns 200, the
-  failure report is skipped). The `Slack - flasharray-eda` notification
-  template posts through the platform itself: the controller-tier
-  workflow's approval node posts an "approval node needs review"
-  notification in the channel, and the approval bot posts its card beside
-  it.
+  attached posts the record to the channel. The `Slack - flasharray-eda`
+  notification template posts through the platform itself: the
+  controller-tier workflow's approval node posts an "approval node needs
+  review" notification in the channel, and the approval bot posts its card
+  beside it.
 - The fleet credential is exercised by the activations: the
   change-control, config-drift and replication activations launch the
   remediate NTP, remediate DNS and notify templates, whose playbooks
   resolve the array from `purefa_fleet_json` and run against it; the DR
   drill runs from its schedule the same way.
-- The DR drill, self check and definitions check schedules: the self check
-  tests every array and fails the job
-  on an array whose watchers have no SMTP relay, with the syslog
-  activation recording the test lines it receives; the drill copies,
-  verifies and destroys a volume from the latest replicated snapshot; the
-  definitions check finds every definition and activation in place.
+- The DR drill, self check and definitions check schedules. The self
+  check tests every array and fails the job on an array whose watchers
+  have no SMTP relay, with the syslog activation recording the test lines
+  it receives. The drill copies, verifies and destroys a volume from the
+  latest replicated snapshot. The definitions check finds every definition
+  and activation in place.
 - The ten activations run from the decision-environment image
   (`localhost/flasharray-eda-de`, loaded through the host user's podman
-  socket with `aap_eda_de_pull_policy: never`, see "Images on a
-  containerized platform").
+  socket with `aap_eda_de_pull_policy: never`; "Images on a containerized
+  platform").
 
 ## What it cannot seed
 

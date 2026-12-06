@@ -1,3 +1,5 @@
+# Copyright 2026 Everpure, Inc.
+# SPDX-License-Identifier: Apache-2.0
 """The replication rulebook's rules for a schedule switched off: a group with
 a target and no replication schedule is notified at critical once an hour, a
 group with members and no snapshot schedule at warning once a day, both silent

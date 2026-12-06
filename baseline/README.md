@@ -2,20 +2,24 @@
 
 Desired state per array, one YAML file named after the inventory host
 (`<array>.yml`). `example.yml` shows the schema; this directory holds
-nothing else. The "git baseline" itself is a separate repository, checked
-out on the EDA host at the path `baseline_dir` names in the vars file
-(`/opt/flasharray-eda-baseline` in `vars/example.yml`), pulled by
-`playbooks/apply_baseline.yml` when the change control rulebook receives a
-signed push webhook, and read by `playbooks/reconcile.yml` when an audited
-out-of-band change needs reverting.
+nothing else.
 
-Any `<array>.yml` placed in this directory (for example for a quick hand run
-with `-e baseline_dir=$PWD/baseline`) is gitignored, so site data is never
+The git baseline itself is a separate repository, checked out on the EDA
+host at the path `baseline_dir` names in the vars file
+(`/opt/flasharray-eda-baseline` in `vars/example.yml`). Two playbooks use
+it:
+
+- `playbooks/apply_baseline.yml` pulls it when the change control rulebook
+  receives a signed push webhook;
+- `playbooks/reconcile.yml` reads it when an audited out-of-band change
+  needs reverting.
+
+An `<array>.yml` placed in this directory, for example for a hand run with
+`-e baseline_dir=$PWD/baseline`, is gitignored, so site data is never
 committed here. With this directory as `baseline_dir` there is no
 `baseline/.git`, so the apply playbook skips the `git pull` and records an
-empty `git_head`; use a separate checkout (the default
-`/opt/flasharray-eda-baseline`) when the push webhook should fast-forward
-the baseline before applying it.
+empty `git_head`. Use a separate checkout when the push webhook should
+fast-forward the baseline before applying it.
 
 Settings the reconcile and apply playbooks manage:
 

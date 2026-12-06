@@ -1,14 +1,16 @@
 # Slack approval bot
 
-`approval_bot.py` posts every pending approval of the automation
-orchestrator and of automation controller's workflow approval nodes into
-one Slack channel as a card with Approve and Reject buttons, and carries
-the click back as the decision, with the Slack user's name in the decision
-notes. It uses Slack Socket Mode: an outbound websocket from wherever it
-runs, so it needs no public endpoint and no firewall change. The cards
-complement the notifications `playbooks/notify.yml` posts through the
-incoming webhook and the platform's own Slack notification template
-(README.md, "Notifications"); neither of those can take a decision.
+`approval_bot.py` posts every pending approval into one Slack channel as a
+card with Approve and Reject buttons: the automation orchestrator's
+approvals and automation controller's workflow approval nodes. A click goes
+back as the decision, with the Slack user recorded
+([Identities](#identities)). The bot uses Slack Socket Mode, an outbound
+websocket from wherever it runs, so it needs no public endpoint and no
+firewall change. The cards complement the notifications that
+`playbooks/notify.yml` posts through the incoming webhook and the
+platform's own Slack notification template
+([README.md](../README.md#notifications)); neither of those can take a
+decision.
 
 A card follows its approval to the end:
 
@@ -20,22 +22,24 @@ A card follows its approval to the end:
   rewrites the card: approved or rejected and by whom, whether from here
   or in a UI; cancelled; or expired.
 - An expired orchestrator approval fails its execution with nothing done
-  and nobody told (orchestrator/README.md, "Placeholders"), so the bot
-  also posts a critical message in the channel, with the mentions, and
-  launches the controller's notify template for a critical record in the
-  alert log, the way every other critical finding is recorded.
+  and nobody told (orchestrator/README.md, "Placeholders"). The bot
+  therefore posts a critical message in the channel, with the mentions,
+  and launches the controller's notify template for a critical record in
+  the alert log.
 - A timed-out controller approval sends its workflow down the failure
   edge, whose own notify node is the record, so it gets the channel
   message only.
-- A read of the final status that fails is retried on the next polls. An
-  approval still unreadable once its window has passed is treated as
-  expired rather than forgotten; one the system still reports pending
+- A read of the final status that fails is retried on the next two polls.
+  After the third failure an approval past its window is treated as
+  expired rather than forgotten, and any other gets a card that says it
+  was decided elsewhere. An approval the system still reports pending
   (left out of a list page) keeps its card.
 - A second click on an approval already decided is refused by the
-  platform and reported back as an ephemeral message.
-- The posted cards are kept in `STATE_DIR`, so a restart edits the cards
-  it posted instead of posting them again and still closes them when
-  their approvals end.
+  orchestrator or the controller, and the bot tells the user in an
+  ephemeral message.
+- The posted cards are kept in `STATE_DIR`, so a restart edits them
+  instead of posting them again and still closes them when their
+  approvals end.
 
 ## The Slack app
 
@@ -81,12 +85,12 @@ Standalone:
     AAP_HOST=https://aap.example.com AAP_TOKEN_FILE=/path/to/token \
     python slack/approval_bot.py
 
-As a container beside the other listeners, with the two passwords handed
-over as podman secrets rather than carried in the environment. Every
-`*_FILE` variable reads its value from a file; a secret is mounted
-readable under `/run/secrets/<name>`, where a 600-mode file bind-mounted
-from the host would be unreadable to the image's non-root user under
-rootless uid mapping:
+As a container beside the other listeners, with the password and the token
+handed over as podman secrets rather than carried in the environment.
+Every `*_FILE` variable reads its value from a file. A secret is mounted
+readable under `/run/secrets/<name>`; a 600-mode file bind-mounted from
+the host would be unreadable to the image's non-root user under rootless
+uid mapping:
 
     podman secret create ao-admin /path/to/ao-admin-password
     podman secret create aap-token /path/to/aap-token
@@ -102,39 +106,38 @@ rootless uid mapping:
       sh -c 'pip install -q slack_sdk && python /app/approval_bot.py'
 
 On a rootless host the restart policy is applied after a reboot only by
-the user's `podman-restart.service`: enable it once with
+the user's `podman-restart.service`. Enable it once with
 `systemctl --user enable --now podman-restart.service` (with
-`loginctl enable-linger` for that user), or the container stays
-exited until someone starts it.
+`loginctl enable-linger` for that user), or the container stays exited
+until someone starts it.
 
-`POLL_SECONDS` (default 30) is how often the two approval queues are read.
 A card is posted once per approval. `SLACK_CHANNEL` may be a name: Slack
 accepts it for the post and the bot keeps the channel id the post returns
 for the card's later updates. The decision window comes from the approval
 itself (`timeout_at` in the orchestrator, `approval_expiration` in the
-controller; a controller node with no timeout has no window and no
-reminders). Nothing secret is logged.
+controller). A controller node with no timeout has no window and no
+reminders. Nothing secret is logged.
 
-The cards the bot posted are written to `cards.json` under `STATE_DIR`
+The posted cards are written to `cards.json` under `STATE_DIR`
 (`--state-dir` on the command line) after every change, so a restart picks
-them up: an approval still pending keeps its card, one that ended while
+them up. An approval still pending keeps its card; one that ended while
 the bot was down gets its card rewritten with the outcome on the first
 poll. The `U` on the volume makes the directory writable by the image's
-non-root user under rootless podman, after which the host user reads it
-with `podman unshare cat`; without it every write fails and the bot says
-so once and runs on in memory. Without a state directory the record lives
-in memory and a restart posts a fresh card for every approval still
-pending, while the earlier card keeps its buttons (a click on either
-decides the same approval).
+non-root user under rootless podman; the host user then reads the file
+with `podman unshare cat`. Without the `U` every write fails, and the bot
+says so once and runs on in memory. Without a state directory the record
+lives in memory: a restart posts a fresh card for every approval still
+pending, and the earlier card keeps its buttons (a click on either decides
+the same approval).
 
 Two projects on one Slack app share one bot. Socket Mode hands each button
 click to one of the app's open connections, so a second bot instance on
 the same app would lose the clicks meant for the other. Instead the one
-instance polls both systems (its identities need the approve rights on
-both projects' workflows and execute on both notify templates) and
+instance polls both systems, so its identities need the approve rights on
+both projects' workflows and execute on both notify templates.
 `SLACK_ROUTES` sends each project's cards to its own channel by the prefix
-of the workflow name, for example `Other=#other-project`, with
-`NOTIFY_ROUTES` naming that project's notify template for the expiry
+of the workflow name, for example `Other=#other-project`, and
+`NOTIFY_ROUTES` names that project's notify template for the expiry
 record. A second Slack app, with its own tokens and bot instance, is the
 other way to keep the projects apart.
 
@@ -155,13 +158,13 @@ record, and the state across a restart) are in
 | `SLACK_ROUTES` | `prefix=channel,prefix=channel`: an approval whose workflow name or title starts with a prefix is posted to that channel instead of `SLACK_CHANNEL`, and its reminders and expiry message follow it |
 | `NOTIFY_ROUTES` | `prefix=template`: the notify template for the expiry record of approvals matching the prefix (default `NOTIFY_TEMPLATE`) |
 | `AO_URL`, `AO_UI_URL`, `AO_VERIFY_CERTS` | orchestrator API base, the UI the card links to (default the API base), TLS verification (default true); unset `AO_URL` = not watched |
-| `AO_CLIENT_ID` + `AO_CLIENT_SECRET`, or `AO_USERNAME` + `AO_PASSWORD_FILE` | the orchestrator identity |
+| `AO_USERNAME` + `AO_PASSWORD_FILE` (or `AO_PASSWORD`), or `AO_CLIENT_ID` + `AO_CLIENT_SECRET` (or `AO_CLIENT_SECRET_FILE`) | the orchestrator identity; only a user login can decide (see [Identities](#identities)) |
 | `AAP_HOST`, `AAP_TOKEN` or `AAP_TOKEN_FILE`, `AAP_VERIFY_CERTS` | the platform gateway and a controller token; unset `AAP_HOST` = not watched |
 | `AAP_UI_URL` | the platform address the card links to (default `AAP_HOST`); the platform's own notification links come from its `TOWER_URL_BASE` setting, which the seed sets from `aap_url_base` |
 | `POLL_SECONDS` | poll interval, default 30 |
 
-`tests/unit/test_approval_bot.py` drives the cards, the decision routing,
-the approver list, both systems' API calls and final-status reads, the
-reminders against a fake clock, the state file across a restart and the
-expiry page and record, with a fake HTTP function and a fake Slack client;
-`slack_sdk` is imported only by `main()`.
+`tests/unit/test_approval_bot.py` drives the bot with a fake HTTP function
+and a fake Slack client: the cards, the decision routing, the approver
+list, both systems' API calls and final-status reads, the reminders
+against a fake clock, the state file across a restart, and the expiry page
+and record. `slack_sdk` is imported only by `main()`.

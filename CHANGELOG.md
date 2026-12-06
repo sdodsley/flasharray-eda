@@ -4,13 +4,16 @@
 
 - `tools/activation_restart.py` starts an activation by disabling and
   enabling it, which gives it back the failed starts the platform's
-  restart ceiling counts, leaves a disabled activation alone, and reports
-  one that came up without its help as running; `--reset` does the same
-  for every enabled activation.
+  restart ceiling counts. It leaves a disabled activation alone and
+  reports one that came up without its help as running. `--reset` does the
+  same for every enabled activation.
 - `aap/README.md` describes a drop-in that makes the activation workers
   wait for the websocket server after a boot, the websocket handshake
   timeout that lets every activation hold its first start, and the memory
   limit of an activation container on a host with many cores.
+- The documentation was reviewed against the tree: long passages are
+  split, repeated ones point to the file that owns the fact, and statements
+  the code had outgrown are corrected.
 
 ## 0.5.0 (2026-12-01)
 
@@ -41,7 +44,7 @@ before any rulebook restarts.
   no replicated pod, the volumes with local snapshots only, the groups with
   members but no SafeMode or below the retention minimum, and the members
   removed since the last poll (`purefa_protection_posture`, and one
-  `purefa_protection_finding` event per finding present); the replication
+  `purefa_protection_finding` event per finding present). The replication
   rulebook notifies on each, daily per array for the standing conditions and
   hourly for removed members, behind `protection_require_safemode` and
   `protection_require_replication` where a site may not want the rule.
@@ -51,27 +54,29 @@ before any rulebook restarts.
   for critical, warning for degraded, six hours apart per host.
 - The config signal emits `purefa_certificate` per certificate with its days
   to expiry and `purefa_kmip` per KMIP server with its test result, and
-  `purefa_config` carries every alert watcher with its state; `config_drift.yml`
-  notifies on a certificate inside `certificate_warn_days` (critical inside
-  `certificate_critical_days` or expired), a failing KMIP test, no enabled
-  alert watcher, and watchers off `baseline_alert_watchers_csv`.
+  `purefa_config` carries every alert watcher with its state.
+  `config_drift.yml` notifies on a certificate inside
+  `certificate_warn_days` (critical inside `certificate_critical_days` or
+  expired), a failing KMIP test, no enabled alert watcher, and watchers off
+  `baseline_alert_watchers_csv`.
 - A burst becomes a digest: with `digest_burst_threshold` earlier
   notifications from one array inside `digest_window_minutes`, `notify.yml`
   records the next ones with `held: true` instead of posting them (critical
   ones still post unless `digest_hold_critical` is true; a record under the
-  Slack floor is never held), and `playbooks/digest.yml`, on the alerts
-  rulebook's tick standalone and the seed's `FlashArray - digest (every
-  quarter hour)` schedule on the platform, posts one message per array with
-  the count, the counts per severity and the first subjects. On the platform
+  Slack floor is never held). `playbooks/digest.yml` posts one message per
+  array with the count, the counts per severity and the first subjects, on
+  the alerts rulebook's tick standalone and on the seed's `FlashArray -
+  digest (every quarter hour)` schedule on the platform. On the platform
   the notify and digest templates carry the platform token credential for
   the count.
 - GitHub Actions builds the decision-environment image
   (`.github/workflows/de-image.yml`) on a push to `main` that changes its
-  inputs, on a `v*` tag and on pull requests, checks that `ansible-rulebook`
-  starts and the collections resolve inside it, and publishes it as
-  `ghcr.io/sdodsley/flasharray-eda-de` tagged with the commit sha, `latest`
-  from `main` and the release tag; `aap_eda_de_registry: ghcr.io/sdodsley`
-  makes a site pull it instead of loading an image by hand.
+  inputs, on a `v*` tag and on pull requests, and checks that
+  `ansible-rulebook` starts and the collections resolve inside it. It
+  publishes the image as `ghcr.io/sdodsley/flasharray-eda-de` tagged with
+  the commit sha, `latest` from `main` and the release tag;
+  `aap_eda_de_registry: ghcr.io/sdodsley` makes a site pull it instead of
+  loading an image by hand.
 - The replication signal reads every local protection group and flags a
   replication schedule switched off on a group with a target
   (`schedule_disabled_with_targets`) and a snapshot schedule switched off on
@@ -87,15 +92,13 @@ before any rulebook restarts.
   sources. A rule string that opens with an event field is one `| pprint`
   expression and the playbooks keep stored text with `| string`, so text
   that looks like a number or a list stays text, a capacity request records
-  its figures as text and a null field is recorded as empty text; a
+  its figures as text and a null field is recorded as empty text. A
   carriage return in a notification's detail reaches Slack as a space, and
-  the capacity playbooks' name guards match the whole name. Run
-  `make collection` or use the rebuilt decision environment image before
-  any rulebook restarts.
+  the capacity playbooks' name guards match the whole name.
 - `tools/activation_restart.py` keeps watching the activations for ten
   minutes after the EDA API answers (`--watch-minutes`) and restarts
   whatever is not running, with `--passes` bounding the restarts tried per
-  activation: the activation worker reconciles the instances that did not
+  activation. The activation worker reconciles the instances that did not
   survive the boot on its own schedule, seconds or minutes later, and until
   then they read as running.
 
@@ -123,11 +126,11 @@ should come back from a reboot without a hand.
   platform at the same hour does not fail it.
 - The seed, the audit and the restart tool read each expected activation
   by its full name, one per platform rulebook file, instead of listing
-  every activation: the list takes ten seconds on a busy platform and a
-  timed-out list ejects the API for a while, and the API's `name=` filter
-  is a substring match, so the exact name is kept by the reader. An
-  activation whose rulebook file is gone is neither audited nor has its
-  enabled flag set; delete it by hand.
+  every activation. The list takes ten seconds on a busy platform and a
+  timed-out list ejects the API for a while; the API's `name=` filter is a
+  substring match, so the reader keeps the exact name. An activation whose
+  rulebook file is gone is neither audited nor has its enabled flag set;
+  delete it by hand.
 - `tools/activation_restart.py` waits for the EDA API after a host reboot
   and restarts, one at a time, every FlashArray activation that is not
   running, since the platform leaves an instance at its restart ceiling
@@ -141,9 +144,8 @@ should come back from a reboot without a hand.
 
 A maintenance release. The seed's enabled-flag enforcement acts on
 FlashArray activations only, which matters on a platform shared with
-another project, and the documentation describes the tree as it stands
-instead of the order it was built in, with the changelog contracted to
-match.
+another project. The documentation describes the tree as it stands instead
+of the order it was built in, and the changelog is contracted to match.
 
 Upgrading from 0.4.0: sync the controller project and run `aap/seed.yml`
 again; nothing else changes.
@@ -200,17 +202,16 @@ platform token whose user may execute the notify template.
   handoff records pending when an execution is handling the same event
   (`orchestrator_dedupe: false` turns that off).
 - The alert lifecycle is modelled. A resolved alert is notified once, one
-  severity below its own; an alert whose
-  severity rises or which the array reopens is routed again; the health
-  rulebook clears the identify LED it lit when the component recovers; and
-  the runbook map falls through from alert code to component type
-  (`alert_runbooks_by_type`) to default.
+  severity below its own; an alert whose severity rises or which the array
+  reopens is routed again; the health rulebook clears the identify LED it
+  lit when the component recovers; and the runbook map falls through from
+  alert code to component type (`alert_runbooks_by_type`) to default.
 - Planned work does not page: the switchover tags the source pod before
   demoting, the plugin marks both sides' replica-link events as planned
   while the tag is fresh, and the replication rulebook logs them instead
-  of notifying. The failover-and-failback
-  workflow also silences the replica-link rules in Alertmanager around
-  each switchover, a recorded no-op without `aap_alertmanager_url`.
+  of notifying. The failover-and-failback workflow also silences the
+  replica-link rules in Alertmanager around each switchover, a recorded
+  no-op without `aap_alertmanager_url`.
 - The loop watches itself: the plugin counts consecutive failed polls per
   array and signal, the health rulebook pages at warning on the first
   failure of a streak and every rulebook at critical once the streak
@@ -265,10 +266,10 @@ Platform 2.7 and a live orchestrator; docs/VERIFICATION.md has the ledger.
   the fallback decision says.
 - A planned ActiveDR failover and failback runbook: the switchover playbook
   demotes the source pod, waits for the target's copy and promotes the
-  target pod; with the sides swapped it fails back.
-  With `eradicate_undo_demote` true it first eradicates the undo-demote
-  pods of earlier demotions, otherwise it refuses and names them; an
-  orchestrator definition runs it behind two approvals.
+  target pod; with the sides swapped it fails back. With
+  `eradicate_undo_demote` true it first eradicates the undo-demote pods of
+  earlier demotions, otherwise it refuses and names them; an orchestrator
+  definition runs it behind two approvals.
 - `tools/ao_sync.py` imports the orchestrator definitions: it creates the
   workflows the project lacks, updates the existing ones by name,
   validates, publishes a changed definition as the next version and never
@@ -279,12 +280,13 @@ Platform 2.7 and a live orchestrator; docs/VERIFICATION.md has the ledger.
   replication is overdue or stuck and gates the immediate replicated
   snapshot behind an approval; `orchestrator_fallback_local` raises the
   local capacity request when a handoff produced no execution.
-- The syslog source parses what Purity//FA 6.10.6 sends, the audit and
-  alert layouts into fields graded by the severity word. By default only
-  the alert, audit and test programs are emitted (`syslog_programs`) and
-  the rest of the controllers' system log is dropped and counted; the
-  array's own service accounts count as automation, so the human-action
-  rule stays quiet for the array's scheduled work.
+- The syslog source parses what Purity//FA 6.10.6 sends: the audit and
+  alert layouts become fields, and an alert is graded by its severity
+  word. By default only the alert, audit and test programs are emitted
+  (`syslog_programs`) and the rest of the controllers' system log is
+  dropped and counted; the array's own service accounts count as
+  automation, so the human-action rule stays quiet for the array's
+  scheduled work.
 - The notify playbook posts every notification to an incoming webhook when
   `SLACK_WEBHOOK_URL` is set, and the seed creates a Slack notification
   template for job failures and controller-tier approval events when a bot

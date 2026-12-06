@@ -1,3 +1,5 @@
+# Copyright 2026 Everpure, Inc.
+# SPDX-License-Identifier: Apache-2.0
 """tools/activation_audit.py renders the extra vars the seed would, compares
 them with every FlashArray activation, flags placeholders and disabled
 activations, and recreates only what drifted. Every name here is an example

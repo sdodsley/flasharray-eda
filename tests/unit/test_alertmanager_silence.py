@@ -1,3 +1,5 @@
+# Copyright 2026 Everpure, Inc.
+# SPDX-License-Identifier: Apache-2.0
 """playbooks/alertmanager_silence.yml creates or expires an Alertmanager
 silence on the replica-link rules of named arrays, and is a recorded no-op
 without an Alertmanager."""

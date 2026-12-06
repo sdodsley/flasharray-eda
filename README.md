@@ -13,12 +13,13 @@ Status: a prototype, not a supported product. The rulebooks, the platform
 seed, the orchestrator workflows and the Slack bot are exercised against
 two Purity//FA 6.10.6 arrays, an Ansible Automation Platform 2.7
 installation, a live Prometheus and a live automation orchestrator (the
-upstream code of the 2026.8 release).
-[docs/VERIFICATION.md](docs/VERIFICATION.md) is the ledger of what is
-proven on hardware and what is replayed from fixtures,
-[docs/DESIGN.md](docs/DESIGN.md) the design and scope, and
-[docs/HARDWARE_NOTES.md](docs/HARDWARE_NOTES.md) the array, SDK and
-rulebook behaviour the rules are written around.
+upstream code of the 2026.8 release). Further reading:
+
+- [docs/VERIFICATION.md](docs/VERIFICATION.md): what is proven on hardware
+  and what is replayed from fixtures;
+- [docs/DESIGN.md](docs/DESIGN.md): the design and scope;
+- [docs/HARDWARE_NOTES.md](docs/HARDWARE_NOTES.md): the array, SDK and
+  rulebook behaviour the rules are written around.
 
 Three transports feed the same rulebooks and the same playbooks:
 
@@ -57,9 +58,14 @@ Requirements:
 
 ```
 python3 -m venv venv && . venv/bin/activate
-make deps                                   # pip install -r requirements.txt; ansible-galaxy collection install -r requirements.yml; make collection
-cp env.example ~/.flasharray-eda.env        # URLs and tokens for both arrays, APPROVAL_TOKEN, GIT_WEBHOOK_SECRET; optional AO_CLIENT_*, SLACK_WEBHOOK_URL; chmod 600
-cp vars/example.yml vars/local-lab.yml      # edit: arrays, absolute paths (alert_log, request_dir, baseline_dir), baselines, thresholds, switches
+# Python packages, the two collections, then this repository as a collection
+make deps
+# fill in: URLs and tokens for both arrays, APPROVAL_TOKEN,
+# GIT_WEBHOOK_SECRET; optional AO_CLIENT_*, SLACK_WEBHOOK_URL
+cp env.example ~/.flasharray-eda.env && chmod 600 ~/.flasharray-eda.env
+# edit: arrays, absolute paths (alert_log, request_dir, baseline_dir),
+# baselines, thresholds, switches
+cp vars/example.yml vars/local-lab.yml
 cp inventory/example.yml inventory/local-lab.yml
 ./run.sh extensions/eda/rulebooks/alerts.yml -v
 ```
@@ -83,13 +89,12 @@ from an installed collection. `make collection` (the last step of
 - defaults `FAEDA_VARS` to `vars/local-lab.yml` and `FAEDA_INVENTORY` to
   `inventory/local-lab.yml`.
 
-`run.sh` then starts the rulebook. It passes
-`--source-dir extensions/eda/plugins/event_source`, which ansible-rulebook
-consults for bare names only and which is harmless for a FQCN, and it
-hands `APPROVAL_TOKEN` and `GIT_WEBHOOK_SECRET` to ansible-rulebook with
-`--env-vars` when they are set in the environment. That is how the webhook
-rulesets read them: `{{ APPROVAL_TOKEN }}` in a rulebook is an environment
-variable, not a vars-file key.
+`run.sh` then starts the rulebook. It hands `APPROVAL_TOKEN` and
+`GIT_WEBHOOK_SECRET`, and the optional orchestrator and Slack variables,
+to ansible-rulebook with `--env-vars` when they are set in the
+environment. That is how the webhook rulesets read the first two:
+`{{ APPROVAL_TOKEN }}` in a rulebook is an environment variable, not a
+vars-file key.
 
 Three things to get right on the first run:
 
@@ -132,8 +137,9 @@ Gates decide what each event allows:
   travels on alert, audit, hardware, host-connectivity, replication and
   protection events. It holds back the alert runbooks, the reconcile, the
   identify LED, the preferred-array move, replicate-now and the host-path
-  and protection notifications. Config and telemetry events carry no such flag,
-  so the NTP and DNS reapply and the QoS cap run inside a window too.
+  and protection notifications. Config and telemetry events carry no such
+  flag, so the NTP and DNS reapply and the QoS cap run inside a window
+  too.
 - `automation_users` keeps the audit-driven rules (reconcile, protect-now)
   from reacting to the automation's own changes.
 - Three per-site switches fall back to notify: `qos_auto_cap`,
@@ -144,8 +150,8 @@ Gates decide what each event allows:
   decisions into the automation orchestrator.
 
 Every record a playbook writes to the alert log carries `time`, `kind`,
-`severity` and `array`. Every notification also reaches Slack when a
-webhook is configured ("Notifications" below).
+`severity` and `array`. Notifications also go to Slack when a webhook is
+configured ("Notifications" below).
 
 ## Layout
 
@@ -153,7 +159,8 @@ webhook is configured ("Notifications" below).
 galaxy.yml, meta/runtime.yml           the repository root is the collection sdodsley.flasharray_eda (docs/PACKAGING.md)
 extensions/eda/plugins/event_source/   purefa_events.py (REST pull, seven signals), purefa_syslog.py (push)
 extensions/eda/plugins/event_filter/   plain_text.py (event text as plain text, for the stock listener sources)
-extensions/eda/rulebooks/              one rulebook per domain (table above), sources named by FQCN
+extensions/eda/rulebooks/              one rulebook per domain (table above), sources named by FQCN;
+                                       platform/ holds the generated variants for EDA Controller activations
 playbooks/                             notify, digest, remediate_*, reconcile, apply_baseline, identify_led, replicate_now, dr_promote, dr_demote,
                                        preferred_array, dr_drill, dr_switchover, alertmanager_silence, capacity_request/reclaim, qos_cap, protect_now,
                                        expand_volume, orchestrator_post, self_check, definitions_check,
@@ -162,11 +169,11 @@ orchestrator/                          workflow definitions for the automation o
                                        (orchestrator/README.md)
 tools/ao_lint.py                       offline linter for those definitions (`make lint-ao`)
 tools/ao_sync.py                       imports the definitions into an orchestrator (orchestrator/README.md, "Importing")
-tools/activation_restart.py            after a host reboot, waits for the EDA API and starts, one at a time, every
-                                       enabled FlashArray activation that is not running; --reset gives every
-                                       activation its restart allowance back (aap/README.md, "After a host reboot")
-tools/activation_audit.py              checks every FlashArray activation's extra vars against the vars files and,
-                                       with --recreate, recreates the drifted ones (aap/README.md, "Checking the activations")
+tools/platform_rulebooks.py            generates extensions/eda/rulebooks/platform/ from the standalone rulebooks
+tools/activation_restart.py            after a host reboot, starts every enabled FlashArray activation that is not
+                                       running; --reset restores their restart allowances (aap/README.md, "After a host reboot")
+tools/activation_audit.py              checks every FlashArray activation's extra vars against the vars files;
+                                       --recreate recreates the drifted ones (aap/README.md, "Checking the activations")
 slack/approval_bot.py                  Slack Socket Mode bot: approval cards with Approve/Reject buttons for the orchestrator
                                        and the controller (slack/README.md)
 aap/                                   seed.yml, vars, inventory and credential types that build the AAP 2.7 objects
@@ -209,40 +216,48 @@ interval, and every REST call is bounded by `request_timeout` (default
 | config | `/arrays`, `/dns`, `/directory-services`, `/admins/settings`, `/syslog-servers`, `/smtp-servers`, `/alert-watchers`, `/support`, `/certificates`, `/kmip` (+ test) | `purefa_config` (alert watchers with their state), `purefa_certificate` per certificate (days_left), `purefa_kmip` per server (ok, failures) |
 
 Every event carries `array`; alert, audit, hardware, host-connectivity,
-replication and protection events also carry `maintenance_active`. A poll failure arrives as
-`purefa_poll_error` and polling continues. The plugin docstrings hold the
-full argument and field lists.
+replication and protection events also carry `maintenance_active`. A poll
+failure arrives as `purefa_poll_error` and polling continues. The plugin
+docstrings hold the full argument and field lists.
 
 `purefa_syslog` listens on UDP and TCP for the array's syslog and emits
 `purefa_syslog` with the audit fields parsed. Purity writes a command record
 (`[user (local)]@array(id) purevol destroy v1. Message ID: N ...`) for
 every CLI, GUI and REST command and a `Key: 'value'` record for sessions;
-both become `user`, `action`, `command`, `result` and the rest. An array
-forwards its controllers' whole system log to a syslog target, so the
-listener keeps the `purity.alert`, `purity.audit` and `purity.test`
-programs and drops everything else (`programs`; `all` passes it through as
-kind `other`). The array's own service accounts count as automation
-(`system_users`). `allowed_sources` restricts the senders it accepts (empty =
-any). `arrays` maps an array's own name or its syslog hostname to the
-inventory name: the message's "Array name" field is tried first, then the
-syslog hostname, which is the controller's.
+both become `user`, `action`, `command`, `result` and the rest. Four
+options shape what it emits:
+
+- `programs`: the syslog programs to keep. An array forwards its
+  controllers' whole system log to a syslog target, so the default keeps
+  `purity.alert`, `purity.audit` and `purity.test` and drops everything
+  else; `all` passes the rest through as kind `other`.
+- `system_users`: the array's own service accounts, which count as
+  automation.
+- `allowed_sources`: the senders the listener accepts (empty = any).
+- `arrays`: maps an array's own name or its syslog hostname to the
+  inventory name. The message's "Array name" field is tried first, then
+  the syslog hostname, which is the controller's.
 
 Every string in an event is plain text. Both event sources break template
 markers (`{{`, `{%`, `{#`, `#jinja2`) and the vault header
-(`$ANSIBLE_VAULT`) with a space in the text they emit, and follow a `{`, a
-`#` or a `$` that ends a string with one, wherever the text came from (an
-alert summary, an audit's arguments, a REST error, a syslog line). The
-`sdodsley.flasharray_eda.plain_text` event filter does the same for the
-stock sources whose text comes from outside the array: the listener
-rulebooks put it on `ansible.eda.alertmanager` and `ansible.eda.webhook`,
-and a rulebook of your own can add it to any source the same way. The text
-stays readable, and the rules and the playbooks handle it as data. A rule
-string that opens with an event field is one expression ending
-in `| pprint`, in parentheses when it joins several parts
-(`{{ (a ~ ': ' ~ b) | pprint }}`), so the playbook receives the value it
-was (text that looks like a number or a list stays text); a string that
-carries a field later on opens with a plain word. A playbook that stores
-such text in a fact ends the expression with `| string`.
+(`$ANSIBLE_VAULT`) with a space in the text they emit, and add a space
+after a `{`, a `#` or a `$` that ends a string. They do so wherever the
+text came from: an alert summary, an audit's arguments, a REST error, a
+syslog line. The `sdodsley.flasharray_eda.plain_text` event filter does
+the same for the stock sources whose text comes from outside the array:
+the listener rulebooks put it on `ansible.eda.alertmanager` and
+`ansible.eda.webhook`, and a rulebook of your own can add it to any source
+the same way. The text stays readable, and the rules and the playbooks
+handle it as data. Three conventions in the rules and playbooks go with
+it:
+
+- A rule string that opens with an event field is one expression ending
+  in `| pprint`, in parentheses when it joins several parts
+  (`{{ (a ~ ': ' ~ b) | pprint }}`). The playbook then receives the value
+  as it was: text that looks like a number or a list stays text.
+- A rule string that carries a field later on opens with a plain word.
+- A playbook that stores such text in a fact ends the expression with
+  `| string`.
 
 The zero-code path needs neither event source plugin, only the `plain_text`
 filter: Prometheus scrapes the array's native OpenMetrics exporter,
@@ -282,43 +297,48 @@ differently (see also [SECURITY.md](SECURITY.md)):
 - **Syslog** (`syslog_host`, `syslog_port`, default 5140; on the array,
   a syslog server with the URI `tcp://<eda host>:5140`):
   `syslog_allowed_sources` lists the addresses or CIDR prefixes the listener
-  accepts (empty = any). It is a filter, not authentication; UDP source
+  accepts (empty = any). It is a filter, not authentication: UDP source
   addresses can be forged, which is one reason `syslog.yml` only notifies.
-  `syslog_programs` keeps the Purity programs and drops the controllers'
-  other system log, which the array forwards too.
+  `syslog_programs` lists the programs the listener keeps, by default the
+  three Purity programs.
 
 ## Notifications
 
 Every rule that notifies runs `playbooks/notify.yml`. The alert runbook map
 is the exception: `alert_runbook.yml` writes its own ticket or notify
-record and posts nothing. `notify.yml` appends a record to the alert log
-and, when `SLACK_WEBHOOK_URL` is set (env file; on the platform the
-`Slack webhook` credential on the notify template), posts the same record
-to a Slack incoming webhook: an icon for the severity, the severity, the
-subject with the array named once, and the detail on the next line,
-escaped for Slack. A failed post is reported in the job and never fails
-the notification; the alert log is the record, Slack is the pager.
+record and posts nothing.
+
+`notify.yml` appends a record to the alert log. When `SLACK_WEBHOOK_URL`
+is set (env file; on the platform the `Slack webhook` credential on the
+notify template), it also posts the record to a Slack incoming webhook: an
+icon for the severity, the severity, the subject with the array named
+once, and the detail on the next line, escaped for Slack. A failed post is
+reported in the job and never fails the notification: the alert log is the
+record, Slack is the pager.
 
 Only records at or above `slack_min_severity` are posted (an extra var,
-else `SLACK_MIN_SEVERITY` in the environment, else warning). A warning
-alert's resolved notice at info, or a request whose approval card the bot
-posts anyway, is record material: it stays in the alert log and the job
-output.
+else `SLACK_MIN_SEVERITY` in the environment, else warning). A record
+below that floor stays in the alert log and the job output only, for
+example a warning alert's resolved notice at info, or a request whose
+approval card the bot posts anyway.
 
 A burst becomes a digest. `notify.yml` counts the array's earlier
-notifications in the last `digest_window_minutes` (the controller's
-`FlashArray - notify` jobs on the platform, where the notify template
-carries the platform token credential; the alert log standalone) and, from
-`digest_burst_threshold` of them on, records the notification with
-`held: true` instead of posting it. A critical record is still posted
-unless `digest_hold_critical` is true, a record under the Slack floor is
-never held, and a count that cannot be made holds nothing.
-`playbooks/digest.yml`, run by the alerts rulebook's tick every
-`digest_interval_s` seconds standalone and by the seed's quarter-hour
-schedule on the platform, posts one message per array for the records held
+notifications in the last `digest_window_minutes`: the alert log
+standalone, the controller's `FlashArray - notify` jobs on the platform,
+where the notify template carries the platform token credential. From
+`digest_burst_threshold` of them on, it records the notification with
+`held: true` instead of posting it, with three exceptions:
+
+- a critical record is still posted unless `digest_hold_critical` is true;
+- a record under the Slack floor is never held;
+- a count that cannot be made holds nothing.
+
+`playbooks/digest.yml` posts one message per array for the records held
 since the last digest: the count, the counts per severity and the first
-subjects. Standalone, `notify.yml` takes the playbook defaults (six in
-fifteen minutes) since the rules pass no digest variables.
+subjects. Standalone, the alerts rulebook's tick runs it every
+`digest_interval_s` seconds and `notify.yml` takes the playbook defaults
+(six in fifteen minutes), since the rules pass no digest variables. On the
+platform the seed's quarter-hour schedule runs it.
 
 On the platform `aap/seed.yml` also creates a Slack notification template
 (bot token, `chat:write`) that posts job failures and the controller-tier
@@ -339,45 +359,53 @@ decide ([slack/README.md](slack/README.md)). It:
 ## Decision environment and Ansible Automation Platform
 
 `decision-environment/` holds a Containerfile and an ansible-builder
-definition, both on `quay.io/ansible/ansible-rulebook:v1.3.2`, that produce
-the same tree: the collection `sdodsley.flasharray_eda`, built from the
-checkout at image build time and installed with `everpure.flasharray` and
-`ansible.eda`, py-pure-client, and the rulebooks and playbooks as plain
-files under `/opt/flasharray-eda` for runs that name them by path. CI
-publishes the image to the GitHub container registry on a push to `main`
-that changes what it is built from and on every version tag
-([docs/PACKAGING.md](docs/PACKAGING.md), "Published image"). The image is self-contained for standalone
-`ansible-rulebook` runs, with no `--source-dir`; the Containerfile header
-has the `podman run` line, which mounts `vars/`, `inventory/` and the
-baseline checkout and passes the credentials as environment variables.
-`ANSIBLE_COLLECTIONS_PATH` in the image names
-`/usr/share/ansible/collections` and the base image's
-`/app/.ansible/collections`, where `ansible.eda` lives.
-[docs/PACKAGING.md](docs/PACKAGING.md) has the ansible-builder facts the
-definition is written around.
+definition that build the same image on
+`quay.io/ansible/ansible-rulebook:v1.3.2`. The image carries:
 
-EDA Controller activations pass no `--source-dir` and resolve custom event
-sources only from the collections installed in the decision environment.
-The rulebooks name theirs by FQCN, so an activation on this image resolves
-`purefa_events` and `purefa_syslog` from the collection it carries. On the
-platform the rulebooks run as the generated variants under
-`extensions/eda/rulebooks/platform/` (`tools/platform_rulebooks.py`): the
-same rules, with `run_playbook` replaced by `run_job_template` against the
-seeded job templates, without the webhook rulesets (approvals and git
-pushes arrive through the controller workflow and event streams there) and
-without the tick-driven DR drill (the platform drills from a schedule).
+- the collection `sdodsley.flasharray_eda`, built from the checkout at
+  image build time and installed with `everpure.flasharray` and
+  `ansible.eda`;
+- py-pure-client;
+- the rulebooks and playbooks as plain files under `/opt/flasharray-eda`,
+  for runs that name them by path.
 
-`aap/seed.yml` creates the organization, the credential types
-(`FlashArray API`, one credential per array; `FlashArray fleet`, whose
-single credential carries every array; `Orchestrator service account`;
-`Slack webhook`; the built-in platform type for a token), the credentials,
-inventory, project, job templates, the controller-tier approval workflow
-(request, human approval, reclaim), three schedules (the nightly DR drill,
-the weekly notification-path self-check in which every array tests its
-alert watchers, syslog servers and phone home, and the nightly check of
-the orchestrator's definitions and the activations' vars against the
-repository) and one rulebook activation per platform rulebook
-([aap/README.md](aap/README.md)).
+The image is self-contained for standalone `ansible-rulebook` runs, with
+no `--source-dir`. The Containerfile header has the `podman run` line,
+which mounts `vars/`, `inventory/` and the baseline checkout and passes
+the credentials as environment variables. CI publishes the image to the
+GitHub container registry on a push to `main` that changes what it is
+built from and on every version tag.
+[docs/PACKAGING.md](docs/PACKAGING.md) has the image contents, the
+collections path, the published tags ("Published image") and the
+ansible-builder facts the definition is written around.
+
+EDA Controller activations resolve custom event sources only from the
+collections installed in the decision environment, so an activation on
+this image resolves `purefa_events` and `purefa_syslog` from the
+collection it carries. On the platform the rulebooks run as the generated
+variants under `extensions/eda/rulebooks/platform/`
+(`tools/platform_rulebooks.py`). They hold the same rules, with three
+differences:
+
+- `run_playbook` becomes `run_job_template` against the seeded job
+  templates;
+- the webhook rulesets are left out: approvals and git pushes arrive
+  through the controller workflow and event streams there;
+- the tick-driven rulesets are left out: the DR drill and the notification
+  digest run from controller schedules there.
+
+`aap/seed.yml` creates the platform objects
+([aap/README.md](aap/README.md), "What it creates"):
+
+- the organization, the inventory, the project and the job templates;
+- the credential types and their credentials (the arrays, the
+  orchestrator service account, the Slack webhook, a platform token);
+- the controller-tier approval workflow (request, human approval,
+  reclaim);
+- four schedules: the nightly DR drill, the weekly notification-path
+  self-check, the nightly check of the orchestrator's definitions and the
+  activations' vars, and the quarter-hour notification digest;
+- one rulebook activation per platform rulebook.
 
 ### Orchestrator handoff
 
@@ -392,78 +420,76 @@ trigger (`orchestrator_paths`); the approval and the action then run in
 the orchestrator. Every attempt is recorded in the alert log and a refusal
 never fails the rule. With `orchestrator_fallback_local: true` a capacity
 handoff that produced no execution raises the local request instead.
+
 [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) has the contract, the vars
 and the mock (`tests/mock_orchestrator.py`) that the unit test and
-`tests/replay_capacity.yml` run against;
+`tests/replay_capacity.yml` run against.
 [orchestrator/README.md](orchestrator/README.md) has the workflow
 definitions, which `tools/ao_sync.py` imports.
 
 ## Array and rulebook behaviour
 
-Facts the rules are written around;
-[docs/HARDWARE_NOTES.md](docs/HARDWARE_NOTES.md) has the longer list.
+The rules are written around what the arrays and ansible-rulebook do.
+[docs/HARDWARE_NOTES.md](docs/HARDWARE_NOTES.md) has the full list: the
+REST API, syslog, the exporter, the SDK, the modules and the platform. The
+facts that matter most when running or extending the rulebooks:
 
-- `/audits` rejects a filter on `time`. `/alerts/events` wants alert ids,
-  so the alerts signal diffs `/alerts`. History resolutions are fixed
-  (30 s, 5 min, 30 min, 2 h, 8 h, 1 day). Maintenance windows take 3600 to
-  172800 seconds. The alert watcher test needs watcher names.
-- Purity logs NTP changes as `purearray setattr --ntpserver`, not `purentp`.
-- ansible-rulebook: no filters or arithmetic in conditions (the plugin emits
-  the booleans; actions may use filters); `once_within` must be a literal
-  and is rejected on a multi-event condition (`anomaly.yml` carries no
-  throttle; its 15 minute `timeout` bounds re-firing); `run_playbook` copies
-  the playbook's whole directory into a temporary project, so relative
-  includes under `playbooks/` work and files outside it do not; `--vars`
-  takes one untemplated file; `localhost` must be in the inventory.
-- State that must survive a rulebook restart lives on the array: the QoS
-  cap is a volume tag in namespace `eda`, the approval request is a file.
+- ansible-rulebook:
+  - conditions take no filters or arithmetic, so the plugin emits the
+    booleans; actions may use filters;
+  - `once_within` must be a literal and is rejected on a multi-event
+    condition, so `anomaly.yml` carries no throttle and its 15 minute
+    `timeout` bounds re-firing;
+  - `run_playbook` copies the playbook's whole directory into a temporary
+    project, so relative includes under `playbooks/` work and files
+    outside it do not;
+  - `--vars` takes one untemplated file;
+  - `localhost` must be in the inventory.
+- State that must survive a rulebook restart lives on the array or in a
+  file: the QoS cap is a volume tag in namespace `eda`, the approval
+  request is a file.
 - Every playbook a template launches is safe to run twice with the same
   extra vars: the array is left as it is, and the record says changed false
-  and why (already at size, inside the cooldown, already raised, already
-  done, reused, already expired, pending; the bridge matches an open
-  execution on event type, array and scope such as the protection group).
-  This covers a platform node retried after a gateway error.
-  [orchestrator/README.md](orchestrator/README.md) lists the behaviour per
-  template and `tests/e2e_run_twice.sh` runs seven of the playbooks twice
-  on real arrays.
+  and why. This covers a platform node retried after a gateway error.
+  [orchestrator/README.md](orchestrator/README.md) lists the guard per
+  template.
 
 ## Testing
 
 `make check` needs no array. It runs:
 
-- black, pyflakes and yamllint over the plugins, `tools/`, `slack/` and the
-  tests;
+- black and pyflakes over the plugins, `tools/`, `slack/` and the tests,
+  and yamllint over the tree;
 - `make lint-ao`, the orchestrator definitions through `tools/ao_lint.py`;
 - the unit tests, `python -m pytest tests/unit`;
 - a playbook syntax check.
 
-GitHub Actions runs the same on every push.
+GitHub Actions runs the same on every push to `main` and every pull
+request.
 
 The unit tests cover each component without an array:
 
-- a fake SDK client drives the alert diff and the audit cursor, and the
-  syslog parser gets the real lines of both layouts;
-- static checks validate every rulebook against ansible-rulebook's own
-  schema, require every lowercase variable a rulebook references to be
-  documented in `vars/example.yml`, and require every playbook a rule runs
-  to exist;
-- `tests/unit/test_orchestrator_bridge.py` runs `orchestrator_post.yml`
-  against the mock (skipped without `ansible-playbook`);
-- `test_plain_text.py` covers the helper and the filter and checks that the
-  three copies are identical, and `test_playbook_text.py` holds the
-  `| string` convention of the playbooks;
-- `test_ao_lint.py` covers every linter rule with a fixture and checks that
-  every `${node.artifacts.key}` a definition reads is published by that
-  template's playbook;
-- `test_ao_sync.py` drives the create, update, publish and dry-run paths
-  against an in-process mock of the orchestrator API;
-- `test_approval_bot.py` covers the cards, the decision routing and both
-  approval APIs with a fake HTTP function and a fake Slack client;
-- `test_playbook_artifacts.py` covers the `set_stats` artifacts every
-  playbook a workflow node may follow publishes, the credential guard and
-  the seed;
-- `test_schedules.py` covers the seed's schedules and the playbooks they
-  launch.
+- the plugins: a fake SDK client drives the alert diff and the audit
+  cursor, and the syslog parser gets the real lines of both layouts;
+- the rulebooks: static checks validate each one against
+  ansible-rulebook's own schema, and require every lowercase variable it
+  references to be documented in `vars/example.yml` and every playbook a
+  rule runs to exist;
+- plain text: `test_plain_text.py` covers the helper and the filter and
+  checks that the three copies are identical, and `test_playbook_text.py`
+  holds the `| string` convention of the playbooks;
+- the orchestrator: `test_orchestrator_bridge.py` runs
+  `orchestrator_post.yml` against the mock (skipped without
+  `ansible-playbook`), `test_ao_lint.py` covers every linter rule and
+  checks that every `${node.artifacts.key}` a definition reads is
+  published by that template's playbook, and `test_ao_sync.py` drives the
+  create, update, publish and dry-run paths against an in-process mock;
+- the Slack bot: `test_approval_bot.py` covers the cards, the decision
+  routing and both approval APIs with fakes;
+- the platform: `test_playbook_artifacts.py` covers the `set_stats`
+  artifacts of every playbook a workflow node may follow, the credential
+  guard and the seed, and `test_schedules.py` the seed's schedules and
+  the playbooks they launch.
 
 `tests/replay_*.yml` are copies of the live rules driven by
 `ansible.eda.generic` from the fixtures under `tests/fixtures/`, or from
@@ -472,23 +498,24 @@ include. They stay rule-for-rule identical to the real rulebooks, throttles
 included; the unit test fails when they drift.
 
 `tests/e2e_sources.sh`, `tests/e2e_change_control.sh`,
-`tests/e2e_replication.sh`, `tests/e2e_approvals.sh` and
-`tests/e2e_run_twice.sh` (seven playbooks twice) run the rulebooks
+`tests/e2e_replication.sh` and `tests/e2e_approvals.sh` run the rulebooks
 against live arrays. They induce what can be induced (NTP drift, a second
 user's changes, a paused replica link, a maintenance window, a
 pending-eradication volume, a busy volume capped and uncapped) and replay
 fixtures for what cannot (hardware failures, a degraded stretched pod, the
 anomaly signals); the replayed events still drive the real actions on the
-array. The scripts share one contract:
+array. `tests/e2e_run_twice.sh` launches seven playbooks twice with the
+same extra vars. The five scripts share one contract:
 
 - they source `env.sh`;
 - they read the array credentials from the environment variables named by
   `A_URL_ENV` / `A_TOKEN_ENV` (default `ARRAY_A_URL` / `ARRAY_A_TOKEN`);
 - they take array and object names from environment variables with no
   defaults, and each script prints a usage line when one is missing;
-- they derive their own vars file into `tests/out/vars_test.yml` from
-  `FAEDA_VARS` with `alert_log` and `request_dir` rewritten under
-  `tests/out/`;
+- they write `alert_log` and `request_dir` under `tests/out/`: the four
+  rulebook scripts derive their own vars file, `tests/out/vars_test.yml`,
+  from `FAEDA_VARS`, and `e2e_run_twice.sh` passes the paths as extra
+  vars;
 - they never delete anything outside `tests/out/`.
 
 `tests/e2e_approvals.sh` refuses its eradicate step when the array already

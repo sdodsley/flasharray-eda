@@ -20,11 +20,11 @@ matters.
 - **Not every write is gated the same way.** Maintenance windows suppress
   the actions whose events carry `maintenance_active` (alerts, audits,
   hardware and replication): the alert runbooks, the reconcile, the
-  identify LED, the preferred-array move and replicate-now; the config
+  identify LED, the preferred-array move and replicate-now. The config
   drift reapply, the QoS cap, the anomaly response, the baseline apply and
   the DR drill run inside a window too. Three switches turn actions into
   notifications: `qos_auto_cap`, `activecluster_auto_prefer` and
-  `replication_auto_replicate_now`; the NTP and DNS reapply, the reconcile,
+  `replication_auto_replicate_now`. The NTP and DNS reapply, the reconcile,
   the identify LED, protect-now and the DR drill have none. The reclaim of
   pending-eradication objects sits behind an approval on every path. Start
   with the three switches off and `orchestrator_enabled` off, and read the
@@ -54,10 +54,11 @@ matters.
   its request from the `candidates` it is given when no request file
   exists, provided the launch also sets `rebuild_from_artifacts: true`);
   grant it to the workflow's and the orchestrator's identity only.
-- **The Alertmanager listener cannot authenticate.** `ansible.eda.alertmanager`
-  has no token option. Bind it with `alertmanager_host` to an interface only
-  Alertmanager reaches, and put it behind the Event-Driven Ansible
-  controller's event streams or a reverse proxy that authenticates.
+- **The Alertmanager listener cannot authenticate.**
+  `ansible.eda.alertmanager` has no token option. Bind it with
+  `alertmanager_host` to an interface only Alertmanager reaches, and put
+  it behind the Event-Driven Ansible controller's event streams or a
+  reverse proxy that authenticates.
 - **The syslog listener filters, it does not authenticate.** Bind it with
   `syslog_host` and list the arrays' addresses or prefixes in
   `syslog_allowed_sources` (empty accepts any sender). UDP source addresses
@@ -68,12 +69,13 @@ matters.
   never in a vars file or a definition, and the notify playbook posts
   with `no_log`. The bot token behind the platform's notification template
   needs `chat:write` only.
-- **The approval bot decides on behalf of its identity.** `slack/approval_bot.py`
-  approves or rejects with the orchestrator and controller identities it
-  holds; restrict who may click with `SLACK_APPROVERS` (Slack user ids), or
-  anyone in the channel can decide. Its tokens reach it through its
-  environment or, preferably, through files and podman secrets (the
-  `*_FILE` variables), never on the command line, and it logs no secret.
+- **The approval bot decides on behalf of its identity.**
+  `slack/approval_bot.py` approves or rejects with the orchestrator and
+  controller identities it holds; restrict who may click with
+  `SLACK_APPROVERS` (Slack user ids), or anyone in the channel can decide.
+  Its tokens reach it through its environment or, preferably, through
+  files and podman secrets (the `*_FILE` variables), never on the command
+  line, and it logs no secret.
 - **TLS verification is off by default** in the plugins and the playbooks
   (`verify_ssl: false`, `disable_warnings: true`) because arrays in a lab
   usually carry self-signed certificates. Turn it on where the arrays have
@@ -82,13 +84,13 @@ matters.
   and the vault header in every string they emit, and the
   `sdodsley.flasharray_eda.plain_text` event filter does the same for the
   stock Alertmanager and webhook sources the listener rulebooks use, so
-  free text from an array, a syslog
-  sender or a webhook body reaches the rules and the playbooks as data.
-  Keep the filter on any stock source a rulebook of your own adds, write a
-  rule string that opens with an event field as one expression ending in
-  `| pprint` (in parentheses when it joins parts), open any other string
-  that carries a field with a plain word, and end text a playbook stores
-  in a fact with `| string`, as the shipped rules and playbooks do.
+  free text from an array, a syslog sender or a webhook body reaches the
+  rules and the playbooks as data. Do as the shipped rules and playbooks
+  do: keep the filter on any stock source a rulebook of your own adds;
+  write a rule string that opens with an event field as one expression
+  ending in `| pprint` (in parentheses when it joins parts); open any
+  other string that carries a field with a plain word; and end text a
+  playbook stores in a fact with `| string`.
 - **Reporting.** Please report a vulnerability privately to the maintainer
   through GitHub's security advisory form for this repository rather than in
   a public issue.
