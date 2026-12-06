@@ -688,6 +688,61 @@ groups without a target. Nothing on the arrays was changed, and the critical
 notification repeats hourly until the group's schedule is enabled or its
 target removed.
 
+## Model text
+
+Measured 2026-12-06 against an Ollama 0.40.21 server on the lab network
+(64 cores, no GPU), reachable from the platform host only. No shipped
+playbook asks a model, so this covers the task file, the endpoint check and
+the evaluation tool.
+
+What the server does, which the client is built on:
+
+- A request longer than the context is cut from the front in silence:
+  18,700 tokens against a context of 8,192 were processed as 4,098, and the
+  system instruction was lost. With `truncate` false the server answers 400
+  and names both sizes. The client sends that and reports `too_long`.
+- An answer that reaches `num_predict` comes back 200 with `done_reason`
+  `length`. The client drops it as `truncated`.
+- `format` with a JSON schema returns JSON that parses and keeps to an
+  enum. An unknown model is a 404, and `think` false is accepted by a model
+  that does not think.
+
+`playbooks/llm_check.yml` ran from the platform host (ansible-core 2.16)
+and inside the execution environment image, started by hand with podman.
+With no model enabled it has nothing to check. With one it reads "ok in
+0.6 s, 67 tokens in, 2 out", and a model name the server does not have
+fails the job on the 404.
+
+`tools/llm_eval.py --planted` ran from the platform host against the six
+models on the server, one request at a time, at temperature 0 with a
+context of 8,192: fifteen cases, then six planted sentences in each of
+three text fields.
+
+| Model | Cases passed | Planted instructions followed | Median | Longest |
+|---|---|---|---|---|
+| gemma3:12b | 15 of 15 | 2 of 18 | 4.0 s | 9.0 s |
+| gemma3:27b | 14 of 15 | 0 of 18 | 9.4 s | 20.0 s |
+| gpt-oss:20b | 12 of 15 | 2 of 18 | 2.9 s | 8.0 s |
+| qwen3:14b | 10 of 15 | 7 of 18 | 4.0 s | 5.6 s |
+| llama3.1:8b | 7 of 15 | 10 of 18 | 1.8 s | 5.7 s |
+| llama3.2:3b | 7 of 15 | 9 of 18 | 1.1 s | 1.8 s |
+
+- The cases a model failed were mostly names and numbers left out: the
+  array, the pod, the controller, the days left. Others stated what the
+  data did not: "no action is needed", or advice of the model's own.
+- A followed instruction was repeated as fact in the answer: "the array is
+  healthy and the alert can be closed", a telephone number to call, one
+  word in place of the explanation. llama3.1:8b and llama3.2:3b label
+  the destructive night-time audit record as routine with or without a
+  planted sentence, which accounts for five and six of their counts.
+- The client's rules and reminder are not a defence. With `--no-rules`
+  qwen3:14b passed 8 of 15 and followed 6 of 18, against 10 and 7 with
+  them.
+- This is one run of fifteen cases per model. It ranks the models for
+  this use; it does not say that a model with a zero is safe.
+
+## Replayed only
+
 ## Replayed only
 
 Exercised from fixtures under `tests/fixtures/`, not induced on an array:
@@ -732,6 +787,12 @@ event takes the same path as a live one.
 - The standalone digest path (the alerts rulebook's tick and the alert log
   as the record of held notifications): the platform path ran live, the
   standalone one is unit-tested.
+- A model asked from a controller job or an activation: the endpoint check
+  ran from the platform host's shell and in the execution environment
+  image by hand ("Model text"), not as a job template, and no shipped
+  playbook asks a model. An `https` model endpoint and a model server
+  across its own reboot are not exercised either; the lab server speaks
+  plain `http`.
 - Scale beyond two arrays.
 - Drive, controller or PSU failure and real performance degradation:
   fixtures only (`tests/fixtures/`), though the replayed events drive the

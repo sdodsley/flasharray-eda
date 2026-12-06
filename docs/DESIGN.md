@@ -339,6 +339,35 @@ shortened. The rule carries no throttle: ansible-rulebook rejects
 - Mail and ServiceNow are design intent; the notify playbook is where they
   go.
 
+### 4.10 Words from a model
+
+- A model words, it does not decide. The rules stay deterministic, the
+  approvals stay with people, and a playbook reads a model's answer as
+  text to show and nothing else.
+- One door. `playbooks/tasks/llm_text.yml` is the only place a model is
+  asked, so the limits, the cleaning and the fallback exist once.
+- The playbook's own text is the fallback. Disabled, slow, unreachable
+  and silent all end the same way: the playbook posts what it posts
+  without a model, and the job says which it was.
+- Numbers and names come from code. A model handed counted groups words
+  them; asked to add them up it gets totals wrong. The caller counts and
+  the instructions forbid arithmetic.
+- A model follows instructions it finds in its data. The caller wraps
+  its data as JSON in `<data>` tags, the client breaks any data tag
+  inside them, puts its rules before the caller's instructions and a
+  reminder after the data, and models still follow a planted sentence
+  ([VERIFICATION.md](VERIFICATION.md), "Model text"). The defence is
+  therefore not the wording. A playbook hands over only text the array
+  or the playbook wrote, never text a person typed, and the answer is
+  cleaned, cut and shown beside the facts it was written from, never
+  in their place.
+- A request that does not fit is refused. A server left to cut a long
+  request drops its start, which is where the instructions are.
+- The endpoint is the site's own: an Ollama server on its network, so
+  array text stays on the site. `tools/llm_eval.py` scores candidate
+  models on fixed cases, because a model that reads well on one sample
+  names the wrong array on the next.
+
 ## 5. Gates
 
 Each remediation passes the gates its event allows; the table in

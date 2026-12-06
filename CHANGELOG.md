@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- A playbook can ask a language model to word what it already knows.
+  `playbooks/tasks/llm_text.yml` sends instructions and data to an Ollama
+  server and returns cleaned plain text, or nothing when the model is
+  disabled, slow or down; it never fails the play. It is off unless
+  `llm_enabled` (or `LLM_ENABLED`) is true, and no shipped notification
+  uses it. `playbooks/llm_check.yml` checks the endpoint and
+  `tools/llm_eval.py` scores models on fixed cases.
+
 ## 0.5.1 (2026-12-06)
 
 The platform after a boot, and documentation checked against the tree. The

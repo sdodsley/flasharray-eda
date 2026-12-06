@@ -91,6 +91,20 @@ matters.
   ending in `| pprint` (in parentheses when it joins parts); open any
   other string that carries a field with a plain word; and end text a
   playbook stores in a fact with `| string`.
+- **Model text is untrusted text, and the model server has no login.**
+  `playbooks/tasks/llm_text.yml` is off by default. Enabled, it sends
+  what the including playbook puts in its prompt (alert, audit and
+  object text of the arrays) to the Ollama server named by `llm_url`,
+  with no credential. Run that server where only the automation host
+  reaches it, and keep tokens and passwords out of every prompt. A
+  model follows instructions planted in its data, whatever its own
+  instructions say ([docs/VERIFICATION.md](docs/VERIFICATION.md), "Model
+  text"), so a playbook hands it only text the array or the playbook
+  wrote, never text a person typed. The answer still counts as text an
+  outsider can influence: it gets the marker breaking of event text,
+  loses its links, Slack mentions and markdown, and is shown as a
+  model's words beside the playbook's own facts. Nothing reads it as a
+  decision.
 - **Reporting.** Please report a vulnerability privately to the maintainer
   through GitHub's security advisory form for this repository rather than in
   a public issue.

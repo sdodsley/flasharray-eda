@@ -1,0 +1,56 @@
+---
+# Model endpoint check: asks the model for one known word through
+# tasks/llm_text.yml and reports how the request went. With no model enabled
+# (llm_enabled, else LLM_ENABLED) there is nothing to check and the job
+# succeeds. With one enabled, an answer that is not ok or does not carry the
+# word fails the job (llm_check_fail_job, default true), so a schedule's
+# failure notification says that the playbooks are posting without model
+# text. The check changes nothing and reads no array.
+- name: Model endpoint check
+  hosts: localhost
+  gather_facts: false
+  vars:
+    llm_check_fail_job: true
+    llm_check_word: ready
+  tasks:
+    - name: Ask the model for one known word
+      ansible.builtin.include_tasks:
+        file: "{{ playbook_dir }}/tasks/llm_text.yml"
+      vars:
+        llm_system: >-
+          Answer with the value of the field named word, in lower case, and
+          nothing else.
+        llm_prompt: "<data>{{ {'word': llm_check_word} | to_json }}</data>"
+        llm_max_chars: 40
+        llm_num_predict: 20
+
+    - name: Decide whether the model answered
+      ansible.builtin.set_fact:
+        llm_check_answered: "{{ llm_outcome == 'ok' and llm_check_word in (llm_text | lower) }}"
+
+    - name: Show how the request went
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'no model is enabled, nothing to check' if llm_outcome == 'disabled' else
+             ('model ' ~ llm_model ~ ': ' ~ llm_outcome ~ ' in ' ~ llm_seconds ~ ' s, '
+              ~ llm_prompt_tokens ~ ' tokens in, ' ~ llm_output_tokens ~ ' out'
+              ~ ('' if llm_check_answered | bool else
+                 ('; ' ~ llm_detail if llm_detail else '; the answer does not carry the word'))) }}
+
+    - name: Publish the check, and fail the job when an enabled model did not answer
+      block:
+        - name: Fail the job when an enabled model did not answer
+          when: llm_check_fail_job | bool and llm_outcome != 'disabled' and not (llm_check_answered | bool)
+          ansible.builtin.fail:
+            msg: "the model did not answer: {{ llm_outcome }}{{ (' (' ~ llm_detail ~ ')') if llm_detail else '' }}"
+      always:
+        - name: Publish the check as job artifacts
+          ansible.builtin.set_stats:
+            aggregate: false
+            per_host: false
+            data: >-
+              {{ {'llm_outcome': llm_outcome, 'llm_answered': llm_check_answered | bool, 'llm_model': llm_model,
+                  'llm_seconds': llm_seconds, 'llm_prompt_tokens': llm_prompt_tokens | int,
+                  'llm_output_tokens': llm_output_tokens | int} }}
+          run_once: true
+          delegate_to: localhost

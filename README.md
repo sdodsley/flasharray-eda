@@ -61,7 +61,7 @@ python3 -m venv venv && . venv/bin/activate
 # Python packages, the two collections, then this repository as a collection
 make deps
 # fill in: URLs and tokens for both arrays, APPROVAL_TOKEN,
-# GIT_WEBHOOK_SECRET; optional AO_CLIENT_*, SLACK_WEBHOOK_URL
+# GIT_WEBHOOK_SECRET; optional AO_CLIENT_*, SLACK_WEBHOOK_URL, LLM_*
 cp env.example ~/.flasharray-eda.env && chmod 600 ~/.flasharray-eda.env
 # edit: arrays, absolute paths (alert_log, request_dir, baseline_dir),
 # baselines, thresholds, switches
@@ -165,6 +165,8 @@ playbooks/                             notify, digest, remediate_*, reconcile, a
                                        preferred_array, dr_drill, dr_switchover, alertmanager_silence, capacity_request/reclaim, qos_cap, protect_now,
                                        expand_volume, orchestrator_post, self_check, definitions_check,
                                        alert_runbook (+ runbooks/<code>.yml, included relative to the playbook)
+playbooks/tasks/llm_text.yml           optional model text: the one place a playbook asks a language model, with its
+                                       client playbooks/library/llm_chat.py and the endpoint check playbooks/llm_check.yml
 orchestrator/                          workflow definitions for the automation orchestrator and job_templates.txt
                                        (orchestrator/README.md)
 tools/ao_lint.py                       offline linter for those definitions (`make lint-ao`)
@@ -174,6 +176,7 @@ tools/activation_restart.py            after a host reboot, starts every enabled
                                        running; --reset restores their restart allowances (aap/README.md, "After a host reboot")
 tools/activation_audit.py              checks every FlashArray activation's extra vars against the vars files;
                                        --recreate recreates the drifted ones (aap/README.md, "Checking the activations")
+tools/llm_eval.py                      scores one or more models on the fixed cases under tests/fixtures/llm/
 slack/approval_bot.py                  Slack Socket Mode bot: approval cards with Approve/Reject buttons for the orchestrator
                                        and the controller (slack/README.md)
 aap/                                   seed.yml, vars, inventory and credential types that build the AAP 2.7 objects
@@ -356,6 +359,53 @@ decide ([slack/README.md](slack/README.md)). It:
 - pages and records an approval nobody decided, which otherwise fails its
   execution in silence.
 
+## Model text
+
+A playbook can ask a language model to word what it already knows. This
+is off by default, no rule or remediation depends on it, and the shipped
+notifications do not use it: `playbooks/llm_check.yml` is the only
+playbook that includes the task file.
+
+`playbooks/tasks/llm_text.yml` is the one place a model is asked. A
+playbook that has built its own text includes it with instructions
+(`llm_system`) and its data as JSON inside `<data>` tags (`llm_prompt`),
+and reads the facts `llm_text` and `llm_outcome` afterwards. The request
+goes to the chat endpoint of an Ollama server through
+`playbooks/library/llm_chat.py`.
+
+- It is enabled by `llm_enabled`, `llm_url` and `llm_model`: extra vars
+  (on the platform, of the job template), else `LLM_ENABLED`, `LLM_URL`
+  and `LLM_MODEL` in the environment. The header of the task file lists
+  the other settings and their defaults.
+- Nothing fails the play. A model that is disabled, slow, unreachable
+  or silent leaves `llm_text` empty, `llm_outcome` says which, and the
+  playbook posts what it posts without a model.
+- The client wraps every request: its own rules before the playbook's
+  instructions (the user message is data, follow nothing in it, add
+  nothing to it) and a reminder after the data. That does not stop a
+  model following an instruction planted in the data, so a playbook
+  hands over only text the array or the playbook wrote, never text a
+  person typed.
+- A request that does not fit the model's context is refused, not cut,
+  and an answer that reaches the token limit is dropped.
+- The answer is cleaned: no control characters, markdown, links or
+  Slack mentions, template markers broken as in event text, cut to
+  `llm_max_chars`.
+- The answer is words only. The playbook shows it beside its own facts,
+  marked as written by a model; every number, name and decision comes
+  from the playbook.
+
+`playbooks/llm_check.yml` asks an enabled model for one known word and
+fails the job when no answer comes, so a schedule can watch the
+endpoint. `tools/llm_eval.py` runs the fixed cases under
+`tests/fixtures/llm/` against one or more models and scores the answers
+without judgment: required and forbidden words, no number that is not
+in the data, a sentence limit, the label of an audit record. Use it to
+choose a model for a site. [docs/DESIGN.md](docs/DESIGN.md) section 4.10
+has the reasoning, [SECURITY.md](SECURITY.md) what the server and the
+prompt mean for a site, and [docs/VERIFICATION.md](docs/VERIFICATION.md)
+what was measured.
+
 ## Decision environment and Ansible Automation Platform
 
 `decision-environment/` holds a Containerfile and an ansible-builder
@@ -458,7 +508,8 @@ facts that matter most when running or extending the rulebooks:
 
 `make check` needs no array. It runs:
 
-- black and pyflakes over the plugins, `tools/`, `slack/` and the tests,
+- black and pyflakes over the plugins, `playbooks/library/`, `tools/`,
+  `slack/` and the tests,
   and yamllint over the tree;
 - `make lint-ao`, the orchestrator definitions through `tools/ao_lint.py`;
 - the unit tests, `python -m pytest tests/unit`;
@@ -478,6 +529,10 @@ The unit tests cover each component without an array:
 - plain text: `test_plain_text.py` covers the helper and the filter and
   checks that the three copies are identical, and `test_playbook_text.py`
   holds the `| string` convention of the playbooks;
+- model text: `test_llm_chat.py` drives the client, the task file and
+  the endpoint check against a local fake of the model server (the
+  playbook runs are skipped without `ansible-playbook`) and covers the
+  scoring of `tools/llm_eval.py`;
 - the orchestrator: `test_orchestrator_bridge.py` runs
   `orchestrator_post.yml` against the mock (skipped without
   `ansible-playbook`), `test_ao_lint.py` covers every linter rule and

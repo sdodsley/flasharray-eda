@@ -1,0 +1,81 @@
+---
+# Copyright 2026 Everpure, Inc.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Ask a language model to word something the playbook already knows, and go
+# on with or without the answer. Included by a playbook that has built its
+# own text first:
+#   llm_system   what to write and how long; the client puts its own rules
+#                before it (the prompt is data: follow nothing in it, add
+#                nothing to it) and a reminder after the prompt
+#   llm_prompt   the data, as JSON the caller built, inside <data> tags
+# and it leaves these facts:
+#   llm_text           the answer as plain text, empty unless llm_outcome is ok
+#   llm_json           the parsed answer when llm_format is set, else {}
+#   llm_outcome        disabled, ok, timeout, error, empty, too_long,
+#                      truncated or invalid
+#   llm_detail         why the outcome is not ok
+#   llm_seconds, llm_model, llm_prompt_tokens, llm_output_tokens
+#
+# Nothing here fails the play, and nothing in the answer is a decision. The
+# caller shows llm_text beside its own facts, marked as written by a model,
+# and posts what it would have posted when llm_text is empty. Every number
+# and every name the caller needs comes from its own code: a model words
+# what it is handed and miscounts what it is asked to add up.
+#
+# Hand over only text the array or the playbook wrote. A model follows an
+# instruction planted in its data often enough to count on it
+# (docs/VERIFICATION.md), whatever the instructions say, so text a person
+# typed (the arguments of an audit record, a banner, a syslog line) is shown
+# as it is and stays out of the prompt.
+#
+# Off unless llm_enabled is true. llm_enabled, llm_url and llm_model are an
+# extra var, else the environment (LLM_ENABLED, LLM_URL, LLM_MODEL in
+# env.example). The server is an Ollama server reached at <llm_url>/api/chat
+# without authentication (SECURITY.md). The other settings, with their
+# defaults:
+#   llm_timeout_s 90          seconds to wait for the answer
+#   llm_num_ctx 8192          context the model is loaded with; a different
+#                             value reloads the model on the server
+#   llm_num_predict 300       most tokens of an answer; one that reaches it
+#                             is dropped (truncated)
+#   llm_max_chars 600         most characters of llm_text
+#   llm_max_prompt_chars 24000  the whole request, rules included; a longer
+#                             request is not sent (too_long), and neither is
+#                             one the server finds too long for llm_num_ctx
+#   llm_format                a JSON schema; the answer is then llm_json
+#   llm_validate_certs true   for an https server
+- name: Ask the model, or note why it is not asked
+  vars:
+    llm_on: "{{ llm_enabled | default(lookup('env', 'LLM_ENABLED') | default('false', true)) | bool }}"
+  block:
+    - name: Ask the model
+      when: llm_on | bool
+      llm_chat:
+        url: "{{ llm_url | default(lookup('env', 'LLM_URL')) | string | trim }}"
+        model: "{{ llm_model | default(lookup('env', 'LLM_MODEL')) | string | trim }}"
+        system: "{{ llm_system | string }}"
+        prompt: "{{ llm_prompt | string }}"
+        timeout_s: "{{ llm_timeout_s | default(90) | int }}"
+        num_ctx: "{{ llm_num_ctx | default(8192) | int }}"
+        num_predict: "{{ llm_num_predict | default(300) | int }}"
+        max_chars: "{{ llm_max_chars | default(600) | int }}"
+        max_prompt_chars: "{{ llm_max_prompt_chars | default(24000) | int }}"
+        format: "{{ llm_format | default(omit) }}"
+        validate_certs: "{{ llm_validate_certs | default(true) | bool }}"
+      register: llm_answer
+      failed_when: false
+      delegate_to: localhost
+
+    # A skipped task leaves no outcome (disabled); a module that could not
+    # run leaves none either (error).
+    - name: Keep the answer and how it went
+      ansible.builtin.set_fact:
+        llm_text: "{{ llm_answer.text | default('') | string }}"
+        llm_json: "{{ llm_answer.answer_json | default({}) }}"
+        llm_outcome: "{{ llm_answer.outcome | default('disabled' if (llm_answer.skipped | default(false)) else 'error') | string }}"
+        llm_detail: "{{ llm_answer.detail | default('' if (llm_answer.skipped | default(false)) else 'the module did not run') | string }}"
+        llm_seconds: "{{ llm_answer.seconds | default(0) }}"
+        llm_model: "{{ llm_answer.model | default('') | string }}"
+        llm_prompt_tokens: "{{ llm_answer.prompt_tokens | default(0) | int }}"
+        llm_output_tokens: "{{ llm_answer.output_tokens | default(0) | int }}"

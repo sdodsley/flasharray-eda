@@ -15,10 +15,10 @@ make check     # black, pyflakes, yamllint, ao_lint, unit tests, playbook syntax
 ```
 
 `make check` is what CI runs; black and pyflakes cover the plugins,
-`tools/`, `slack/` and the tests. The unit tests need no array: the
-plugins, the orchestrator sync tool and the Slack bot run against fakes
-([README.md](README.md#testing) lists what is covered). The rulebook tests
-check that:
+`playbooks/library/`, `tools/`, `slack/` and the tests. The unit tests
+need no array: the plugins, the orchestrator sync tool, the Slack bot and
+the model client run against fakes ([README.md](README.md#testing) lists
+what is covered). The rulebook tests check that:
 
 - every rulebook validates against ansible-rulebook's own schema;
 - every lowercase variable a rulebook references is documented in
@@ -50,6 +50,14 @@ check that:
     preferred-array move and replicate-now.
 - Every record a playbook appends to the alert log carries `time`, `kind`,
   `severity` and `array`.
+- A playbook asks a language model only through
+  `playbooks/tasks/llm_text.yml`. It hands over data its own code has
+  counted and named, and only text the array or the playbook wrote,
+  never text a person typed (audit arguments, a banner, a syslog line).
+  It shows the answer beside its own facts as a model's
+  words, and posts what it posts without a model when the answer is
+  empty. No condition, module argument or other record field reads the
+  answer.
 - State that must survive a rulebook restart lives on the array (tags in the
   `eda` namespace) or in a file, never in a rulebook fact.
 - Keep lab specifics out of committed files. `vars/local*.yml`,

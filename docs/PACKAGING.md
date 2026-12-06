@@ -16,7 +16,7 @@ EDA controller need to resolve the event sources and run the playbooks:
 | `extensions/eda/plugins/event_source/` | `purefa_events.py` and `purefa_syslog.py` |
 | `extensions/eda/plugins/event_filter/` | `plain_text.py` |
 | `extensions/eda/rulebooks/` | the rulebooks, which name their sources by FQCN |
-| `playbooks/` | the playbooks and `runbooks/` |
+| `playbooks/` | the playbooks, `runbooks/`, `tasks/` and `library/` |
 | `meta/runtime.yml` | `requires_ansible: ">=2.15.0"` |
 | `README.md`, `LICENSE` | the collection readme and licence |
 
