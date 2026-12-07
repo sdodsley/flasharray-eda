@@ -215,7 +215,9 @@
     # drill's job fails when a drill failed (dr_drill_fail_job), so the
     # failure notification pages for it; the standalone replication and
     # alerts rulebooks drill and digest off a tick instead, and the platform
-    # rulebooks leave those rulesets out.
+    # rulebooks leave those rulesets out. The explanations start two minutes
+    # past the digest: both may ask the same model, and at the shipped
+    # intervals they then never start in the same minute.
     schedule_dtstart: "DTSTART;TZID={{ aap_schedule_timezone }}:20260101T"
     schedules:
       - name: "FlashArray - DR drill (nightly)"
@@ -243,7 +245,7 @@
       - name: "FlashArray - explain alerts (every five minutes)"
         template: "FlashArray - explain alerts"
         description: "Every {{ aap_explain_schedule.every_minutes }} minutes: a model's words on the routed alerts of the window that have no explanation yet; does nothing unless aap_llm enables a model"
-        rrule: "{{ schedule_dtstart }}000000 RRULE:FREQ=MINUTELY;INTERVAL={{ aap_explain_schedule.every_minutes }}"
+        rrule: "{{ schedule_dtstart }}000200 RRULE:FREQ=MINUTELY;INTERVAL={{ aap_explain_schedule.every_minutes }}"
         enabled: "{{ aap_explain_schedule.enabled }}"
   tasks:
     - name: Refuse to run without the platform address and token

@@ -351,7 +351,9 @@ channel with its link into the platform.
   three alerts, one at a time, and posts each answer through the Slack
   webhook credential. The template reaches no array and carries the
   platform token credential; the token needs read on the controller's
-  jobs. No rulebook launches it.
+  jobs. No rulebook launches it. It starts two minutes past the
+  digest's schedule, so with the digest's paragraph on the two jobs
+  do not ask the model in the same minute.
 
 ## The Event-Driven Ansible controller side
 

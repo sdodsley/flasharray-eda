@@ -337,6 +337,14 @@ def test_the_seed_schedules_the_explanations_off_by_default():
         "RRULE:FREQ=MINUTELY;INTERVAL={{ aap_explain_schedule.every_minutes }}"
     )
     assert schedule["enabled"] == "{{ aap_explain_schedule.enabled }}"
+    # two minutes past the digest, which may ask the same model
+    assert schedule["rrule"].startswith("{{ schedule_dtstart }}000200 ")
+    digest = next(
+        s
+        for s in seed["vars"]["schedules"]
+        if s["name"] == "FlashArray - digest (every quarter hour)"
+    )
+    assert digest["rrule"].startswith("{{ schedule_dtstart }}000000 ")
     assert example["aap_explain_schedule"] == {"enabled": False, "every_minutes": 5}
     assert example["aap_llm"] == {"enabled": False, "url": "", "model": ""}
     # a run asks at most explain_max times and each answer has its timeout,

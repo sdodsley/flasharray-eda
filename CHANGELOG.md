@@ -24,7 +24,8 @@
   `aap_digest_paragraph`) `playbooks/digest.yml` asks the model to word
   each array's held notifications from counts the playbook makes and
   puts the answer under the digest's own lines as a model's words. An
-  answer with a number the counts lack is dropped. Off by default.
+  answer with a number the counts lack is dropped. Off by default. The
+  explanation schedule now starts two minutes past the digest's.
 - The alerts rulebook passes the alert's description to
   `alert_runbook.yml`, whose record carries it and whose job publishes
   the ticket key as an artifact. Restart the alerts activation to pick
