@@ -6,9 +6,20 @@
   `playbooks/tasks/llm_text.yml` sends instructions and data to an Ollama
   server and returns cleaned plain text, or nothing when the model is
   disabled, slow or down; it never fails the play. It is off unless
-  `llm_enabled` (or `LLM_ENABLED`) is true, and no shipped notification
-  uses it. `playbooks/llm_check.yml` checks the endpoint and
-  `tools/llm_eval.py` scores models on fixed cases.
+  `llm_enabled` (or `LLM_ENABLED`) is true. `playbooks/llm_check.yml`
+  checks the endpoint and `tools/llm_eval.py` scores models on fixed
+  cases.
+- Alert explanations: `playbooks/explain_alerts.yml` asks the model to
+  word the alerts the runbook map routed, a few per run and one at a
+  time, and posts each answer beside the array's own text as a model's
+  words. It runs on a schedule, never from an alert: standalone when
+  `explain_alerts` is true, on the platform from the schedule
+  `FlashArray - explain alerts (every five minutes)`, which the seed
+  creates disabled (`aap_llm`, `aap_explain_schedule`).
+- The alerts rulebook passes the alert's description to
+  `alert_runbook.yml`, whose record carries it and whose job publishes
+  the ticket key as an artifact. Restart the alerts activation to pick
+  up the rulebook.
 
 ## 0.5.1 (2026-12-06)
 

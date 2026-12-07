@@ -41,6 +41,8 @@ ARTIFACT_KEYS = {
     "apply_baseline.yml": {"ntp_changed", "dns_changed", "git_head"},
     "notify.yml": {"record_kind", "severity", "array", "held"},
     "digest.yml": {"record_kind", "arrays", "held", "read_until"},
+    "explain_alerts.yml": {"record_kind", "candidates", "asked", "explained"},
+    "alert_runbook.yml": {"record_kind", "severity", "array", "ticket_key"},
     "alertmanager_silence.yml": {"silence_id", "mode"},
     "expand_volume.yml": {"volume", "old_size", "new_size"},
     "replicate_now.yml": {
@@ -91,6 +93,7 @@ JOB_TEMPLATE_NAMES = {
     "FlashArray - capacity reclaim",
     "FlashArray - notify",
     "FlashArray - digest",
+    "FlashArray - explain alerts",
     "FlashArray - expand volume",
     "FlashArray - DR drill",
     "FlashArray - identify LED",

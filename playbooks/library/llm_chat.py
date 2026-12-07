@@ -97,7 +97,7 @@ EXAMPLES = r"""
 - name: Ask the model
   llm_chat:
     url: http://models.example.com:11434
-    model: qwen3:14b
+    model: gemma3:12b
     system: Explain the alert inside the data tags in two sentences.
     prompt: "<data>{{ alert_record | to_json }}</data>"
   register: llm_answer
@@ -150,7 +150,11 @@ _VAULT = re.compile(
 
 _THINKING = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL | re.IGNORECASE)
 _BRACKET_LINK = re.compile(r"<[^<>]*(?:://|mailto:)[^<>]*>", re.IGNORECASE)
-_LINK = re.compile(r"\b(?:[a-z][a-z0-9+.-]*://|mailto:|www\.)\S+", re.IGNORECASE)
+# a link ends before the punctuation that ends its sentence
+_LINK = re.compile(
+    r"\b(?:[a-z][a-z0-9+.-]*://|mailto:|www\.)\S+?(?=[.,;:!?)]*(?:\s|$))",
+    re.IGNORECASE,
+)
 _MENTION = re.compile(r"<(?=[!@#])")
 _BROADCAST = re.compile(r"@(?=(?:channel|here|everyone)\b)", re.IGNORECASE)
 _EMPHASIS = re.compile(r"`+|(?<=\S)\*+|\*+(?=\S)")

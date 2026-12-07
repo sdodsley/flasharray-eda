@@ -1,0 +1,117 @@
+---
+# Copyright 2026 Everpure, Inc.
+# SPDX-License-Identifier: Apache-2.0
+#
+# One alert of playbooks/explain_alerts.yml (explain_alert, a routed alert's
+# record): ask the model about the alert's own text, and keep and post the
+# answer when there is one. The prompt carries what the array wrote and
+# nothing else; empty fields are left out so the model has nothing to
+# fill, and so is the tail the array ends a description with
+# when it has no expected and actual value ("Expected: , Actual: ").
+# After a model that did not answer in time or could not be reached the
+# rest of the run asks nothing more (explain_stop).
+- name: Explain one alert
+  when: not (explain_stop | default(false) | bool)
+  block:
+    - name: Put the alert's own text together
+      ansible.builtin.set_fact:
+        explain_data: >-
+          {{ {'array': explain_alert.array | default('') | string,
+              'alert_code': explain_alert.alert_code | default('') | string,
+              'severity': explain_alert.severity | default('') | string,
+              'component': explain_alert.component | default('') | string,
+              'subject': explain_alert.subject | default('') | string,
+              'description': explain_alert.description | default('') | string | regex_replace(' *Expected: *, Actual: *$', ''),
+              'array_action': explain_alert.array_action | default('') | string}
+             | dict2items | rejectattr('value', 'equalto', '') | list | items2dict }}
+
+    - name: Ask the model
+      ansible.builtin.include_tasks:
+        file: "{{ playbook_dir }}/tasks/llm_text.yml"
+      vars:
+        llm_system: "{{ explain_system }}"
+        llm_prompt: "<data>{{ explain_data | to_json }}</data>"
+        llm_max_chars: 500
+        llm_num_predict: 200
+
+    - name: Note how it went
+      ansible.builtin.set_fact:
+        explain_asked: "{{ explain_asked | default(0) | int + 1 }}"
+        explain_outcomes: "{{ explain_outcomes | default([]) + [llm_outcome] }}"
+
+    - name: Say why an alert is left without an explanation
+      when: llm_outcome != 'ok' or llm_text | length == 0
+      ansible.builtin.debug:
+        msg: "not explained: {{ explain_alert.ticket_key }}: {{ llm_outcome }} {{ llm_detail }}"
+
+    - name: Keep and post the model's words
+      when: llm_outcome == 'ok' and llm_text | length > 0
+      block:
+        - name: Build the explanation record
+          ansible.builtin.set_fact:
+            explain_record:
+              time: "{{ now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+              kind: explanation
+              severity: "{{ explain_alert.severity | default('warning') | string }}"
+              array: "{{ explain_alert.array | default('') | string }}"
+              ticket_key: "{{ explain_alert.ticket_key | string }}"
+              alert_id: "{{ explain_alert.alert_id | default('') | string }}"
+              alert_code: "{{ explain_alert.alert_code | default('') | string }}"
+              subject: "{{ explain_alert.subject | default('') | string }}"
+              text: "{{ llm_text | string }}"
+              model: "{{ llm_model | string }}"
+              seconds: "{{ llm_seconds }}"
+
+        - name: Append the explanation to the alert log
+          when: alert_log is defined
+          ansible.builtin.lineinfile:
+            path: "{{ alert_log }}"
+            create: true
+            mode: "0600"
+            line: "{{ explain_record | to_json }}"
+
+        - name: Show the explanation
+          ansible.builtin.debug:
+            msg: "{{ explain_record.subject }} :: written by a model ({{ explain_record.model }}), not checked: {{ explain_record.text }}"
+
+        # The alert's subject and the array's action as the array wrote
+        # them, the site's runbook note as the site wrote it, then the
+        # model's words, named as a model's. The line breaks
+        # are the block scalar's; Slack wants &, < and > escaped.
+        - name: Post the explanation to Slack
+          when: slack_webhook | default('') | length > 0
+          ansible.builtin.uri:
+            url: "{{ slack_webhook }}"
+            method: POST
+            body_format: json
+            body:
+              text: "{{ explain_slack_text | trim }}"
+            status_code: [200]
+            timeout: 15
+          vars:
+            explain_slack_text: |-
+              {{ explain_icon }} *{{ explain_record.severity | upper }}* {{ explain_record.subject | replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;') }}{{ (' (' ~ explain_record.array ~ ')') if explain_record.array and explain_record.array not in explain_record.subject else '' }}
+              {% if explain_alert.array_action | default('') | length > 0 %}
+              array's action: {{ explain_alert.array_action | regex_replace('\r', ' ') | replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;') }}
+              {% endif %}
+              {% if explain_alert.runbook_note | default('') | length > 0 %}
+              site's note: {{ explain_alert.runbook_note | replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;') }}
+              {% endif %}
+              written by a model ({{ explain_record.model }}) from the alert's own text, not checked: {{ explain_record.text | replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;') }}
+          register: explain_post
+          failed_when: false
+          no_log: true
+
+        - name: Report a failed Slack post without failing the run
+          when: slack_webhook | default('') | length > 0 and explain_post.status | default(0) != 200
+          ansible.builtin.debug:
+            msg: "Slack post failed: status {{ explain_post.status | default(0) }} {{ explain_post.msg | default('') | truncate(120) }}"
+
+        - name: Count the alert as explained
+          ansible.builtin.set_fact:
+            explain_explained: "{{ explain_explained | default([]) + [explain_alert.ticket_key | string] }}"
+
+    # Last, because the block's condition is read before every task.
+    - name: Ask nothing more in this run after a model that did not answer
+      ansible.builtin.set_fact:
+        explain_stop: "{{ llm_outcome in ['timeout', 'error'] }}"

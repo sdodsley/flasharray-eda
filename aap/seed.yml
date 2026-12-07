@@ -21,9 +21,10 @@
 # credential when seeded; the notify template carries the platform token
 # credential as well);
 # the controller-tier capacity workflow (request -> approval -> reclaim,
-# notify on failure); four schedules (the nightly DR drill, the
+# notify on failure); five schedules (the nightly DR drill, the
 # weekly notification-path self-check, the nightly definitions drift check,
-# the quarter-hour notification digest);
+# the quarter-hour notification digest and, disabled until a site enables a
+# model, the alert explanations);
 # and, on the
 # Event-Driven Ansible controller, a decision environment, a project, the
 # same three credential types and credentials, and one activation per
@@ -106,6 +107,18 @@
         playbook: playbooks/digest.yml
         description: "Post one Slack message per array for the notifications held during a burst since the previous digest; artifacts record_kind, arrays, held, read_until"
         credentials: "{{ [platform_token_credential_name] + ([slack_credential_name] if slack_seeded | bool else []) }}"
+      # Reaches no array and no alert launches it: its schedule runs it, the
+      # platform token reads the alert runbook jobs of the window, the model
+      # named by aap_llm words the alerts that have no explanation, and the
+      # Slack webhook posts them. Without a model enabled it does nothing.
+      - name: "FlashArray - explain alerts"
+        playbook: playbooks/explain_alerts.yml
+        description: "Ask the model named by aap_llm to word the routed alerts of the window that have no explanation, a few per run and one at a time, and post each beside the alert's own text; artifacts record_kind, candidates, asked, explained"
+        credentials: "{{ [platform_token_credential_name] + ([slack_credential_name] if slack_seeded | bool else []) }}"
+        extra_vars:
+          llm_enabled: "{{ aap_llm.enabled }}"
+          llm_url: "{{ aap_llm.url }}"
+          llm_model: "{{ aap_llm.model }}"
       - name: "FlashArray - expand volume"
         playbook: playbooks/expand_volume.yml
         description: "Grow one volume after checking its name and current size; artifacts volume, old_size, new_size"
@@ -220,6 +233,11 @@
         description: "Every {{ aap_digest_schedule.every_minutes }} minutes: one Slack message per array for the notifications held during a burst since the previous digest"
         rrule: "{{ schedule_dtstart }}000000 RRULE:FREQ=MINUTELY;INTERVAL={{ aap_digest_schedule.every_minutes }}"
         enabled: "{{ aap_digest_schedule.enabled }}"
+      - name: "FlashArray - explain alerts (every five minutes)"
+        template: "FlashArray - explain alerts"
+        description: "Every {{ aap_explain_schedule.every_minutes }} minutes: a model's words on the routed alerts of the window that have no explanation yet; does nothing unless aap_llm enables a model"
+        rrule: "{{ schedule_dtstart }}000000 RRULE:FREQ=MINUTELY;INTERVAL={{ aap_explain_schedule.every_minutes }}"
+        enabled: "{{ aap_explain_schedule.enabled }}"
   tasks:
     - name: Refuse to run without the platform address and token
       ansible.builtin.assert:
@@ -275,6 +293,30 @@
           - aap_digest_schedule.every_minutes | string is match('^[1-9][0-9]*$')
           - aap_digest_schedule.every_minutes | int <= aap_job_extra_vars.digest_window_minutes | default(15) | int
         fail_msg: "aap_digest_schedule.every_minutes must be a whole number of minutes, at least 1 and at most aap_job_extra_vars.digest_window_minutes (got every_minutes={{ aap_digest_schedule.every_minutes }}, digest_window_minutes={{ aap_job_extra_vars.digest_window_minutes | default(15) }})"
+        quiet: true
+
+    # The explanations run on an interval as well. A run asks the model at
+    # most three times with ninety seconds for each answer, and the template
+    # runs one job at a time, so the interval is a whole number of minutes,
+    # five at least.
+    - name: Refuse an explanation interval under five minutes
+      ansible.builtin.assert:
+        that:
+          - aap_explain_schedule.every_minutes | string is match('^[1-9][0-9]*$')
+          - aap_explain_schedule.every_minutes | int >= 5
+        fail_msg: "aap_explain_schedule.every_minutes must be a whole number of minutes, at least 5 (got {{ aap_explain_schedule.every_minutes }})"
+        quiet: true
+
+    # An enabled schedule with no model named would run every few minutes
+    # and do nothing.
+    - name: Refuse to schedule explanations without a model
+      when: aap_explain_schedule.enabled | bool
+      ansible.builtin.assert:
+        that:
+          - aap_llm.enabled | bool
+          - aap_llm.url | string | length > 0
+          - aap_llm.model | string | length > 0
+        fail_msg: "aap_explain_schedule.enabled needs aap_llm.enabled true, aap_llm.url and aap_llm.model"
         quiet: true
 
     # The nightly definitions check runs tools/ao_sync.py --check over every

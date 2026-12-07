@@ -151,6 +151,19 @@ aap_definitions_check_schedule:
 aap_digest_schedule:
   enabled: true
   every_minutes: 15
+# A language model's words on the routed alerts (README.md, Model text).
+# aap_llm names the model for the templates that ask one: the base URL of an
+# Ollama server as the execution environment reaches it and a model that
+# server lists. "FlashArray - explain alerts" runs on this schedule, at least
+# five minutes apart; no alert launches it. The seed refuses to enable the
+# schedule without a model.
+aap_llm:
+  enabled: false
+  url: ""
+  model: ""
+aap_explain_schedule:
+  enabled: false
+  every_minutes: 5
 # What "FlashArray - self check" asks every array to test: alert_watchers (a
 # test e-mail to the watchers named in aap_self_check_alert_watchers, or to
 # every enabled one when the list is empty), syslog_servers (a purity.test

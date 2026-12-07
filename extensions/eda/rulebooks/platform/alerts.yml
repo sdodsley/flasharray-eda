@@ -94,6 +94,7 @@
               transition: opened
               subject: '{{ (event.purefa_alert.array ~ '' alert '' ~ event.purefa_alert.code ~ '': '' ~ event.purefa_alert.summary) | pprint }}'
               component: '{{ (event.purefa_alert.component_type ~ '':'' ~ event.purefa_alert.component_name) | pprint }}'
+              description: '{{ event.purefa_alert.description | pprint }}'
               array_action: '{{ event.purefa_alert.action | pprint }}'
               knowledge_base_url: '{{ event.purefa_alert.knowledge_base_url | pprint }}'
               target_array: '{{ event.purefa_alert.array | pprint }}'
@@ -116,6 +117,7 @@
               previous_severity: '{{ event.purefa_alert.previous_severity | pprint }}'
               subject: '{{ (event.purefa_alert.array ~ '' alert '' ~ event.purefa_alert.code ~ '': '' ~ event.purefa_alert.summary) | pprint }}'
               component: '{{ (event.purefa_alert.component_type ~ '':'' ~ event.purefa_alert.component_name) | pprint }}'
+              description: '{{ event.purefa_alert.description | pprint }}'
               array_action: '{{ event.purefa_alert.action | pprint }}'
               knowledge_base_url: '{{ event.purefa_alert.knowledge_base_url | pprint }}'
               target_array: '{{ event.purefa_alert.array | pprint }}'
@@ -142,6 +144,7 @@
               transition: reopened
               subject: '{{ (event.purefa_alert.array ~ '' alert '' ~ event.purefa_alert.code ~ '' is back: '' ~ event.purefa_alert.summary) | pprint }}'
               component: '{{ (event.purefa_alert.component_type ~ '':'' ~ event.purefa_alert.component_name) | pprint }}'
+              description: '{{ event.purefa_alert.description | pprint }}'
               array_action: '{{ event.purefa_alert.action | pprint }}'
               knowledge_base_url: '{{ event.purefa_alert.knowledge_base_url | pprint }}'
               target_array: '{{ event.purefa_alert.array | pprint }}'

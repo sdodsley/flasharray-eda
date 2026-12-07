@@ -10,6 +10,11 @@
 # notifications notify.yml held during a burst; the platform copy leaves it
 # out (the generator drops tick-only rulesets) and the controller schedule
 # "FlashArray - digest (every quarter hour)" takes its place there.
+# The third ruleset ticks every explain_interval_s seconds and, when
+# explain_alerts is true, runs playbooks/explain_alerts.yml, which asks a
+# language model to word the routed alerts that have no explanation yet;
+# on the platform the schedule "FlashArray - explain alerts (every five
+# minutes)" takes its place.
 
 - name: FlashArray alerts
   hosts: all
@@ -119,6 +124,7 @@
             transition: opened
             subject: "{{ (event.purefa_alert.array ~ ' alert ' ~ event.purefa_alert.code ~ ': ' ~ event.purefa_alert.summary) | pprint }}"
             component: "{{ (event.purefa_alert.component_type ~ ':' ~ event.purefa_alert.component_name) | pprint }}"
+            description: "{{ event.purefa_alert.description | pprint }}"
             array_action: "{{ event.purefa_alert.action | pprint }}"
             knowledge_base_url: "{{ event.purefa_alert.knowledge_base_url | pprint }}"
             target_array: "{{ event.purefa_alert.array | pprint }}"
@@ -146,6 +152,7 @@
             previous_severity: "{{ event.purefa_alert.previous_severity | pprint }}"
             subject: "{{ (event.purefa_alert.array ~ ' alert ' ~ event.purefa_alert.code ~ ': ' ~ event.purefa_alert.summary) | pprint }}"
             component: "{{ (event.purefa_alert.component_type ~ ':' ~ event.purefa_alert.component_name) | pprint }}"
+            description: "{{ event.purefa_alert.description | pprint }}"
             array_action: "{{ event.purefa_alert.action | pprint }}"
             knowledge_base_url: "{{ event.purefa_alert.knowledge_base_url | pprint }}"
             target_array: "{{ event.purefa_alert.array | pprint }}"
@@ -182,6 +189,7 @@
             transition: reopened
             subject: "{{ (event.purefa_alert.array ~ ' alert ' ~ event.purefa_alert.code ~ ' is back: ' ~ event.purefa_alert.summary) | pprint }}"
             component: "{{ (event.purefa_alert.component_type ~ ':' ~ event.purefa_alert.component_name) | pprint }}"
+            description: "{{ event.purefa_alert.description | pprint }}"
             array_action: "{{ event.purefa_alert.action | pprint }}"
             knowledge_base_url: "{{ event.purefa_alert.knowledge_base_url | pprint }}"
             target_array: "{{ event.purefa_alert.array | pprint }}"
@@ -237,3 +245,22 @@
           extra_vars:
             alert_log: "{{ alert_log }}"
             digest_window_minutes: "{{ digest_window_minutes }}"
+
+# A model's words on the routed alerts, off unless explain_alerts is true
+# and a model is enabled; standalone only, the platform runs the same
+# playbook from its schedule. No alert launches it and nothing waits for it.
+- name: FlashArray alert explanations
+  hosts: all
+
+  sources:
+    - ansible.eda.tick:
+        delay: "{{ explain_interval_s }}"
+
+  rules:
+    - name: Explain the routed alerts in a model's words
+      condition: event.i is defined and vars.explain_alerts == true
+      action:
+        run_playbook:
+          name: playbooks/explain_alerts.yml
+          extra_vars:
+            alert_log: "{{ alert_log }}"

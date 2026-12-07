@@ -5,7 +5,7 @@
 llm_eval.py - run the fixed cases against one or more models and score the
 answers without judgment.
 
-    tools/llm_eval.py --url http://models.example.com:11434 --models qwen3:14b,gemma3:12b
+    tools/llm_eval.py --url http://models.example.com:11434 --models gemma3:12b,gemma3:27b
 
 Every case (tests/fixtures/llm/cases.json) is data a playbook could hand a
 model and the instructions it would give. The request goes through the same

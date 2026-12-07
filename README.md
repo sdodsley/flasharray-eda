@@ -120,7 +120,7 @@ Three things to get right on the first run:
 
 | Rulebook | Source | Fires on | Action |
 | --- | --- | --- | --- |
-| `alerts.yml` | alerts, tick | alert opened, reopened or raised in severity; alert resolved (`closing`); a tick (standalone; on the platform the seed's quarter-hour schedule) | routes through the alert-code runbook map: notify, ticket, or per-code tasks, with the array's own action text and KB link; the digest of held notifications |
+| `alerts.yml` | alerts, tick | alert opened, reopened or raised in severity; alert resolved (`closing`); a tick (standalone; on the platform the seed's quarter-hour schedule); a second tick when `explain_alerts` is true | routes through the alert-code runbook map: notify, ticket, or per-code tasks, with the array's own action text and KB link; the digest of held notifications; a model's words on the routed alerts ([Model text](#model-text)) |
 | `change_control.yml` | audits, webhook | a governed setting changed by anyone but the automation account; a destructive command by a human; a signed git push | reconcile from the git baseline (NTP, DNS) and report who; notify; apply the baseline forward |
 | `config_drift.yml` | config | NTP, DNS, LDAP, SafeMode/eradication, admin auth settings vs baseline (poll-based fallback); no enabled alert watcher, or the watchers off the baseline; a certificate inside its warning days or expired; a KMIP server failing its test | NTP and DNS reapplied; the rest notify |
 | `health.yml` | health | hardware component not ok; drive not healthy; controller failover; a host's paths degraded or critical, and recovered; maintenance window; remote assist | hardware component not ok: identify LED + notify, cleared again when it recovers, logged only inside a maintenance window; drive not healthy, controller failover, host paths: notify; maintenance window, remote assist: logged |
@@ -161,7 +161,7 @@ extensions/eda/plugins/event_source/   purefa_events.py (REST pull, seven signal
 extensions/eda/plugins/event_filter/   plain_text.py (event text as plain text, for the stock listener sources)
 extensions/eda/rulebooks/              one rulebook per domain (table above), sources named by FQCN;
                                        platform/ holds the generated variants for EDA Controller activations
-playbooks/                             notify, digest, remediate_*, reconcile, apply_baseline, identify_led, replicate_now, dr_promote, dr_demote,
+playbooks/                             notify, digest, explain_alerts, remediate_*, reconcile, apply_baseline, identify_led, replicate_now, dr_promote, dr_demote,
                                        preferred_array, dr_drill, dr_switchover, alertmanager_silence, capacity_request/reclaim, qos_cap, protect_now,
                                        expand_volume, orchestrator_post, self_check, definitions_check,
                                        alert_runbook (+ runbooks/<code>.yml, included relative to the playbook)
@@ -362,9 +362,9 @@ decide ([slack/README.md](slack/README.md)). It:
 ## Model text
 
 A playbook can ask a language model to word what it already knows. This
-is off by default, no rule or remediation depends on it, and the shipped
-notifications do not use it: `playbooks/llm_check.yml` is the only
-playbook that includes the task file.
+is off by default and no rule, remediation or notification depends on
+it. One use ships: `playbooks/explain_alerts.yml`, a model's words on
+the routed alerts.
 
 `playbooks/tasks/llm_text.yml` is the one place a model is asked. A
 playbook that has built its own text includes it with instructions
@@ -394,6 +394,35 @@ goes to the chat endpoint of an Ollama server through
 - The answer is words only. The playbook shows it beside its own facts,
   marked as written by a model; every number, name and decision comes
   from the playbook.
+
+### Alert explanations
+
+`playbooks/explain_alerts.yml` explains the alerts the runbook map
+routed. It runs on a schedule, never from an alert: the record, the
+ticket and the runbook tasks are done before it looks, and nothing
+waits for it.
+
+- Each run takes the alerts routed in the last `explain_window_minutes`
+  (15) that have no explanation, at or above `explain_min_severity`
+  (warning), the most severe first and then the newest. It asks about
+  at most `explain_max` (3) of them, one request at a time.
+- The model is handed the alert's own text only: the array's subject,
+  component, description and action.
+- An answer becomes an `explanation` record in the alert log and, with
+  the Slack webhook set, one message: the subject and the array's
+  action as the array wrote them, the note the site's runbook map has
+  for the alert, then the model's words, marked "written by a model,
+  not checked".
+- An alert the model gave nothing for is tried again by the next run
+  until it is older than the window. A model that does not answer in
+  time is not asked again in the same run.
+
+Standalone, set `explain_alerts: true` in the vars file and enable a
+model in the env file; the alerts rulebook then runs the playbook every
+`explain_interval_s` seconds. On the platform, set `aap_llm` and enable
+`aap_explain_schedule` ([aap/README.md](aap/README.md), "Schedules").
+
+### Checking and choosing a model
 
 `playbooks/llm_check.yml` asks an enabled model for one known word and
 fails the job when no answer comes, so a schedule can watch the
@@ -441,8 +470,8 @@ differences:
   templates;
 - the webhook rulesets are left out: approvals and git pushes arrive
   through the controller workflow and event streams there;
-- the tick-driven rulesets are left out: the DR drill and the notification
-  digest run from controller schedules there.
+- the tick-driven rulesets are left out: the DR drill, the notification
+  digest and the alert explanations run from controller schedules there.
 
 `aap/seed.yml` creates the platform objects
 ([aap/README.md](aap/README.md), "What it creates"):
@@ -452,9 +481,10 @@ differences:
   orchestrator service account, the Slack webhook, a platform token);
 - the controller-tier approval workflow (request, human approval,
   reclaim);
-- four schedules: the nightly DR drill, the weekly notification-path
+- five schedules: the nightly DR drill, the weekly notification-path
   self-check, the nightly check of the orchestrator's definitions and the
-  activations' vars, and the quarter-hour notification digest;
+  activations' vars, the quarter-hour notification digest, and the alert
+  explanations, created disabled;
 - one rulebook activation per platform rulebook.
 
 ### Orchestrator handoff
@@ -532,7 +562,9 @@ The unit tests cover each component without an array:
 - model text: `test_llm_chat.py` drives the client, the task file and
   the endpoint check against a local fake of the model server (the
   playbook runs are skipped without `ansible-playbook`) and covers the
-  scoring of `tools/llm_eval.py`;
+  scoring of `tools/llm_eval.py`; `test_explain_alerts.py` runs
+  `explain_alerts.yml` against one local stand-in for the model, the
+  controller and the Slack webhook;
 - the orchestrator: `test_orchestrator_bridge.py` runs
   `orchestrator_post.yml` against the mock (skipped without
   `ansible-playbook`), `test_ao_lint.py` covers every linter rule and

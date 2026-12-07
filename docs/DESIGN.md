@@ -361,6 +361,11 @@ shortened. The rule carries no throttle: ansible-rulebook rejects
   or the playbook wrote, never text a person typed, and the answer is
   cleaned, cut and shown beside the facts it was written from, never
   in their place.
+- A model is asked on a schedule, never by an event. The alert
+  explanations (`explain_alerts.yml`) look at what the runbook map
+  routed after the fact, a few alerts per run and one request at a
+  time, so a storm of alerts is a short queue for the model and no
+  record, ticket or remediation waits behind an answer.
 - A request that does not fit is refused. A server left to cut a long
   request drops its start, which is where the instructions are.
 - The endpoint is the site's own: an Ollama server on its network, so

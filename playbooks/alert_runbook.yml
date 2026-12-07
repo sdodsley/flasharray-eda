@@ -47,6 +47,7 @@
           transition: "{{ ('opened' if (transition | default(none)) is none else transition) | string }}"
           subject: "{{ ('' if subject is none else subject) | string }}"
           component: "{{ ('' if (component | default(none)) is none else component) | string }}"
+          description: "{{ ('' if (description | default(none)) is none else description) | string }}"
           array_action: "{{ ('' if (array_action | default(none)) is none else array_action) | string }}"
           knowledge_base_url: "{{ ('' if (knowledge_base_url | default(none)) is none else knowledge_base_url) | string }}"
           runbook_note: "{{ runbook.note | default('') }}"
@@ -69,3 +70,17 @@
         msg: >-
           [{{ alert_record.severity | upper }}] {{ alert_record.route }} :: {{ alert_record.subject }} ::
           {{ alert_record.array_action }} {{ alert_record.knowledge_base_url }} {{ alert_record.runbook_note }}
+
+    # Job artifacts for a workflow or orchestrator node that follows this
+    # one; explain_alerts.yml finds the routed alerts of the platform by
+    # the ticket key.
+    - name: Publish the record kind as job artifacts
+      ansible.builtin.set_stats:
+        aggregate: false
+        per_host: false
+        data: >-
+          {{ {'record_kind': alert_record.kind, 'severity': alert_record.severity, 'array': alert_record.array,
+              'ticket_key': alert_record.ticket_key, 'route': alert_record.route,
+              'runbook_note': alert_record.runbook_note} }}
+      run_once: true
+      delegate_to: localhost

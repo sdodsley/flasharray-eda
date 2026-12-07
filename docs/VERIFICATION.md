@@ -691,9 +691,9 @@ target removed.
 ## Model text
 
 Measured 2026-12-06 against an Ollama 0.40.21 server on the lab network
-(64 cores, no GPU), reachable from the platform host only. No shipped
-playbook asks a model, so this covers the task file, the endpoint check and
-the evaluation tool.
+(64 cores, no GPU), reachable from the platform host only. It covers the
+task file, the endpoint check, the evaluation tool and the alert
+explanations.
 
 What the server does, which the client is built on:
 
@@ -741,6 +741,32 @@ three text fields.
 - This is one run of fifteen cases per model. It ranks the models for
   this use; it does not say that a model with a zero is safe.
 
+Alert explanations (2026-12-07). `playbooks/explain_alerts.yml` ran
+standalone from the platform host against gemma3:12b, without a Slack
+webhook. Eight real alerts read from a lab array, one per alert code (a
+controller, a power supply, a pod offline on its peer, the mediator, a
+host on a single controller, a network port, a pending software
+optimisation and NTP), went through `alert_runbook.yml` into a scratch
+alert log. Three runs explained three, three and two of them, the
+critical ones first, in four to six seconds each, and a fourth found
+nothing left.
+
+- Every answer kept to the alert's text. None added a cause, a number or
+  advice of its own.
+- The answers restate more than they explain. A FlashArray alert's
+  description repeats its summary and its action is one sentence for
+  every code (review the knowledge base article, contact support), so
+  the model has little to word. The answer about the power supply left
+  out the expected and actual voltage.
+- Instructions that asked for the component and the expected and actual
+  values made the answers longer and literal ("an expected value of
+  nothing"), and gemma3:12b passed 13 of the 15 cases with them. The
+  measured instructions stayed, and the playbook drops the empty
+  expected and actual tail of a description itself.
+- Handed the site's runbook note with the measured instructions, the
+  model used it in none of four answers. The playbook shows the note
+  itself and the model is handed the alert's own text only.
+
 ## Replayed only
 
 ## Replayed only
@@ -787,10 +813,12 @@ event takes the same path as a live one.
 - The standalone digest path (the alerts rulebook's tick and the alert log
   as the record of held notifications): the platform path ran live, the
   standalone one is unit-tested.
-- A model asked from a controller job or an activation: the endpoint check
-  ran from the platform host's shell and in the execution environment
-  image by hand ("Model text"), not as a job template, and no shipped
-  playbook asks a model. An `https` model endpoint and a model server
+- A model asked from a controller job: the endpoint check ran from the
+  platform host's shell and in the execution environment image by hand
+  ("Model text"), not as a job template. The alert explanations ran
+  standalone; their platform path (the controller read, the schedule,
+  the seed's template) and their Slack message are unit-tested against
+  a local stand-in only. An `https` model endpoint and a model server
   across its own reboot are not exercised either; the lab server speaks
   plain `http`.
 - Scale beyond two arrays.

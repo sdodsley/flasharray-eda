@@ -156,6 +156,18 @@ alert_runbooks_by_type: {}
 digest_interval_s: 900            # standalone tick between digests; production: 900
 digest_window_minutes: 15         # the digest's burst window; the same as notify.yml's
 
+# --- alert explanations (alerts rulebook) ----------------------------------
+# A language model's words on the routed alerts (README.md, Model text).
+# Standalone the alerts rulebook ticks playbooks/explain_alerts.yml every
+# explain_interval_s when explain_alerts is true; the playbook asks nothing
+# unless a model is enabled too (LLM_ENABLED, LLM_URL, LLM_MODEL in the env
+# file). How many alerts a run explains, how far back it looks and from which
+# severity are the playbook's own defaults (explain_max 3,
+# explain_window_minutes 15, explain_min_severity warning). On the platform
+# aap_explain_schedule and aap_llm (aap/vars/example.yml) take this place.
+explain_alerts: false
+explain_interval_s: 300           # standalone tick between explanation runs
+
 # --- replication actions and protection posture (replication and protection signals) ---
 rpo_escalate_polls: 4                 # RPO breached this many polls in a row -> critical
 replication_auto_replicate_now: true  # overdue/stuck protection group -> immediate replicated snapshot

@@ -41,6 +41,7 @@ GENERATOR = "tools/platform_rulebooks.py"
 PLAYBOOK_TEMPLATES = {
     "playbooks/notify.yml": "FlashArray - notify",
     "playbooks/digest.yml": "FlashArray - digest",
+    "playbooks/explain_alerts.yml": "FlashArray - explain alerts",
     "playbooks/capacity_request.yml": "FlashArray - capacity request",
     "playbooks/capacity_reclaim.yml": "FlashArray - capacity reclaim",
     "playbooks/expand_volume.yml": "FlashArray - expand volume",

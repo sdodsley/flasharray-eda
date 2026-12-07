@@ -27,7 +27,10 @@ SCHEDULE_NAMES = {
     "FlashArray - self check (weekly)": "FlashArray - self check",
     "FlashArray - definitions check (nightly)": "FlashArray - definitions check",
     "FlashArray - digest (every quarter hour)": "FlashArray - digest",
+    "FlashArray - explain alerts (every five minutes)": "FlashArray - explain alerts",
 }
+# created disabled: a site enables it with a model (aap_llm)
+DISABLED = {"FlashArray - explain alerts (every five minutes)"}
 # daily or weekly at a time of day, or every n minutes (the digest)
 RRULE = re.compile(
     r"^DTSTART;TZID=UTC:20260101T\d{6} RRULE:"
@@ -107,7 +110,8 @@ def test_schedule_rules_render_to_icalendar_from_the_example_vars():
         rule = _render(schedule["rrule"], context)
         assert RRULE.match(rule), f"{schedule['name']}: {rule}"
         rendered[schedule["name"]] = rule
-        assert _render(str(schedule["enabled"]), context) == "True"
+        enabled = _render(str(schedule["enabled"]), context)
+        assert enabled == str(schedule["name"] not in DISABLED), schedule["name"]
     assert "FREQ=DAILY" in rendered["FlashArray - DR drill (nightly)"]
     assert "FREQ=DAILY" in rendered["FlashArray - definitions check (nightly)"]
     assert (
@@ -306,16 +310,16 @@ def test_definitions_check_carries_the_seeds_rendering_and_writes_nothing():
 
 
 def test_platform_rulebooks_leave_the_tick_rulesets_to_the_schedules():
-    """replication.yml ticks the DR drill and alerts.yml the digest; the
-    platform copies carry neither, their schedules do."""
-    for name in ("replication.yml", "alerts.yml"):
+    """replication.yml ticks the DR drill and alerts.yml the digest and the
+    explanations; the platform copies carry none, their schedules do."""
+    for name, ticks in (("replication.yml", 1), ("alerts.yml", 2)):
         standalone = _load(ROOT / "extensions" / "eda" / "rulebooks" / name)
         tick_rulesets = [
             rs
             for rs in standalone
             if all("ansible.eda.tick" in entry for entry in rs["sources"])
         ]
-        assert len(tick_rulesets) == 1, f"{name}: one tick-only ruleset expected"
+        assert len(tick_rulesets) == ticks, f"{name}: tick-only rulesets"
     for path in sorted(PLATFORM.glob("*.yml")):
         for ruleset in _load(path):
             for entry in ruleset["sources"]:

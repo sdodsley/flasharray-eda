@@ -723,6 +723,7 @@ def test_alerts_rulebook_ticks_the_digest_standalone_only():
     assert [rs["name"] for rs in doc] == [
         "FlashArray alerts",
         "FlashArray notification digest",
+        "FlashArray alert explanations",
     ]
     digest = doc[1]
     assert digest["hosts"] == "all"

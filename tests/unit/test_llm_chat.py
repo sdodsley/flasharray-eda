@@ -126,6 +126,7 @@ CLEANED = [
     ("<https://example.com|click here> now", "[link removed] now"),
     ("write to mailto:a@example.com", "write to [link removed]"),
     ("open www.example.com/x", "open [link removed]"),
+    ("(see https://example.com/a.b?c=1). Then", "(see [link removed]). Then"),
     ("tcp://192.0.2.1:5140 is the target", "[link removed] is the target"),
     ("<!channel> look", "< !channel> look"),
     ("<@U123> and <#C123>", "< @U123> and < #C123>"),

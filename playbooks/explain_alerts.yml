@@ -1,0 +1,211 @@
+---
+# Copyright 2026 Everpure, Inc.
+# SPDX-License-Identifier: Apache-2.0
+#
+# A model's words on the alerts the runbook map routed. Run on a schedule,
+# never by an alert: the alert's record, ticket and runbook tasks are done
+# before this looks, and nothing waits for it. Each run takes the alerts
+# routed in the last explain_window_minutes that have no explanation yet, at
+# or above explain_min_severity, the most severe first and then the newest,
+# and asks the model about at most explain_max of them, one request at a
+# time (playbooks/tasks/llm_text.yml). The model is handed the alert's own
+# text only: the array's subject, component, description and action.
+#
+# An answer becomes an explanation record in the alert log and, when
+# SLACK_WEBHOOK_URL is set, one Slack message: the alert's subject and the
+# array's action as the array wrote them, the note the site's runbook map
+# has for the alert, then the model's words, marked as a model's. An alert the model gave nothing for is left for the next run
+# until it is older than the window, and a model that does not answer in
+# time or cannot be reached is not asked again in the same run. Nothing
+# here reaches an array, and nothing reads an explanation as a decision.
+#
+# Off unless a model is enabled (llm_enabled or LLM_ENABLED, with llm_url
+# and llm_model; playbooks/tasks/llm_text.yml). Standalone the alerts
+# rulebook runs this on a tick when explain_alerts is true, and the routed
+# alerts are alert_runbook.yml's records in the alert log. On the platform
+# the schedule "FlashArray - explain alerts (every five minutes)" runs it
+# with the platform token credential attached (AAP_TOKEN, AAP_HOSTNAME and
+# AAP_VALIDATE_CERTS in the environment): the routed alerts are the
+# controller's "FlashArray - alert runbook" jobs that finished in the window
+# (the key, severity, array and runbook note in their artifacts, the
+# alert's text in their extra vars), and what is explained already is in
+# the artifacts of
+# the earlier "FlashArray - explain alerts" jobs.
+- name: Explain the routed alerts in a model's words
+  hosts: localhost
+  gather_facts: false
+  vars:
+    explain_window_minutes: 15
+    explain_max: 3
+    explain_min_severity: warning
+    explain_icon: ":speech_balloon:"
+    # the instructions tools/llm_eval.py measures models with
+    # (tests/fixtures/llm/cases.json, systems.explain)
+    explain_system: >-
+      Explain the alert in at most three short sentences: what is affected,
+      how serious it is, and the action the data itself gives, if it gives
+      one.
+    severity_rank:
+      info: 0
+      warning: 1
+      critical: 2
+  tasks:
+    # now(utc=true) is a naive datetime, so the epoch comes from the local
+    # clock, which timestamp() reads correctly whatever the host's zone.
+    - name: Note whether a model is enabled and where the window starts
+      ansible.builtin.set_fact:
+        explain_on: "{{ llm_enabled | default(lookup('env', 'LLM_ENABLED') | default('false', true)) | bool }}"
+        explain_from_platform: "{{ lookup('env', 'AAP_TOKEN') | length > 0 }}"
+        explain_window_start: "{{ '%Y-%m-%dT%H:%M:%SZ' | strftime((now().timestamp() | int) - (explain_window_minutes | int) * 60, utc=true) }}"
+
+    - name: Read the routed alerts, pick the ones to explain and ask the model
+      when: explain_on | bool
+      block:
+        - name: Read the platform token and address from the environment
+          ansible.builtin.set_fact:
+            platform_token: "{{ lookup('env', 'AAP_TOKEN') }}"
+            platform_url: "{{ (lookup('env', 'AAP_HOSTNAME') or lookup('env', 'CONTROLLER_HOST')) | regex_replace('/api/.*$', '') | regex_replace('/+$', '') }}"
+            platform_verify: "{{ (lookup('env', 'AAP_VALIDATE_CERTS') | default('true', true) | lower) not in ['false', '0', 'no', 'off'] }}"
+          no_log: true
+
+        # A job's artifacts exist once it has finished, so the window is one
+        # of finish times.
+        - name: Read the alert runbook jobs of the window from the controller
+          when: explain_from_platform | bool
+          ansible.builtin.uri:
+            url: "{{ platform_url }}/api/controller/v2/jobs/?name={{ 'FlashArray - alert runbook' | urlencode }}&finished__gt={{ explain_window_start | urlencode }}&finished__isnull=false&order_by=finished&page_size=200"
+            headers:
+              Authorization: "Bearer {{ platform_token }}"
+            validate_certs: "{{ platform_verify | bool }}"
+            return_content: true
+            status_code: [200]
+            timeout: 30
+          register: runbook_jobs
+          failed_when: false
+          no_log: true
+
+        - name: Read the explanation jobs of the window from the controller
+          when: explain_from_platform | bool
+          ansible.builtin.uri:
+            url: "{{ platform_url }}/api/controller/v2/jobs/?name={{ 'FlashArray - explain alerts' | urlencode }}&created__gte={{ explain_window_start | urlencode }}&page_size=200"
+            headers:
+              Authorization: "Bearer {{ platform_token }}"
+            validate_certs: "{{ platform_verify | bool }}"
+            return_content: true
+            status_code: [200]
+            timeout: 30
+          register: explain_jobs
+          failed_when: false
+          no_log: true
+
+        - name: Report a controller read that failed
+          when: explain_from_platform | bool and (runbook_jobs.status | default(0) != 200 or explain_jobs.status | default(0) != 200)
+          ansible.builtin.debug:
+            msg: "controller read failed: alert runbook jobs {{ runbook_jobs.status | default(0) }}, explanation jobs {{ explain_jobs.status | default(0) }}; this run explains what was read"
+
+        # One record per routed alert in the shape the alert log's records
+        # have, so both paths share the picking below. The alert's text
+        # travels in the job's extra vars; the key, the severity the runbook
+        # map settled, the array and the map's note are in its artifacts.
+        - name: Shape the alert runbook jobs as records
+          when: explain_from_platform | bool
+          ansible.builtin.set_fact:
+            explain_records: >-
+              {{ explain_records | default([]) + [{'time': item.finished | default('') | string,
+                                                   'ticket_key': item.artifacts.ticket_key | string,
+                                                   'severity': item.artifacts.severity | default('warning') | string,
+                                                   'array': item.artifacts.array | default('') | string,
+                                                   'alert_id': launched.alert_id | default('', true) | string,
+                                                   'alert_code': launched.alert_code | default('', true) | string,
+                                                   'subject': launched.subject | default('', true) | string,
+                                                   'component': launched.component | default('', true) | string,
+                                                   'description': launched.description | default('', true) | string,
+                                                   'array_action': launched.array_action | default('', true) | string,
+                                                   'runbook_note': item.artifacts.runbook_note | default('') | string}] }}
+          vars:
+            launched: "{{ item.extra_vars | default('{}') | from_json }}"
+          loop: "{{ runbook_jobs.json.results | default([]) | selectattr('artifacts.ticket_key', 'defined') | list }}"
+          loop_control:
+            label: "{{ item.id | default('') }}"
+
+        - name: Note what the earlier explanation jobs explained
+          when: explain_from_platform | bool
+          ansible.builtin.set_fact:
+            explain_done: "{{ explain_jobs.json.results | default([]) | selectattr('artifacts.explained', 'defined') | map(attribute='artifacts.explained') | flatten }}"
+
+        - name: Read the alert log
+          when: not (explain_from_platform | bool) and alert_log is defined and alert_log is file
+          ansible.builtin.set_fact:
+            log_records: "{{ lookup('file', alert_log).splitlines() | select('match', '^{.*}$') | map('from_json') | list }}"
+
+        # alert_runbook.yml's records carry a ticket key whichever route they
+        # took; an explanation record carries the key of the alert it is
+        # about.
+        - name: Keep the routed alerts of the window and what is explained already
+          when: not (explain_from_platform | bool)
+          ansible.builtin.set_fact:
+            explain_records: >-
+              {{ log_records | default([])
+                 | selectattr('kind', 'defined') | selectattr('kind', 'in', ['ticket', 'notify'])
+                 | selectattr('ticket_key', 'defined')
+                 | selectattr('time', 'defined') | selectattr('time', '>=', explain_window_start)
+                 | list }}
+            explain_done: >-
+              {{ log_records | default([])
+                 | selectattr('kind', 'defined') | selectattr('kind', 'equalto', 'explanation')
+                 | selectattr('ticket_key', 'defined') | map(attribute='ticket_key') | list }}
+
+        # A severity the table does not know ranks above critical, as
+        # notify.yml posts it; an alert routed twice in the window is one
+        # alert.
+        - name: Rank the alerts at or above the floor that have no explanation
+          when:
+            - item.ticket_key not in explain_done | default([])
+            - item.ticket_key not in explain_ranked | default([]) | map(attribute='ticket_key') | list
+            - rank | int >= severity_rank[explain_min_severity] | default(0) | int
+          ansible.builtin.set_fact:
+            explain_ranked: "{{ explain_ranked | default([]) + [item | combine({'rank': rank | int, 'time': item.time | default('') | string})] }}"
+          vars:
+            rank: "{{ severity_rank[item.severity | default('')] | default(99) }}"
+          loop: "{{ explain_records | default([]) }}"
+          loop_control:
+            label: "{{ item.ticket_key }}"
+
+        # Two stable sorts: the newest first, then the most severe first.
+        - name: Pick the most severe and then the newest
+          ansible.builtin.set_fact:
+            explain_picked: "{{ (explain_ranked | default([]) | sort(attribute='time', reverse=true) | sort(attribute='rank', reverse=true))[:explain_max | int] }}"
+
+        - name: Read the Slack webhook from the environment
+          ansible.builtin.set_fact:
+            slack_webhook: "{{ lookup('env', 'SLACK_WEBHOOK_URL') }}"
+          no_log: true
+
+        - name: Ask the model about each picked alert, one at a time
+          ansible.builtin.include_tasks:
+            file: "{{ playbook_dir }}/tasks/explain_one.yml"
+          loop: "{{ explain_picked }}"
+          loop_control:
+            loop_var: explain_alert
+            label: "{{ explain_alert.ticket_key }}"
+
+    - name: Show what was explained
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'no model is enabled, nothing is explained' if not (explain_on | bool) else
+             ((explain_explained | default([]) | length) ~ ' of ' ~ (explain_ranked | default([]) | length) ~
+              ' routed alerts without an explanation since ' ~ explain_window_start ~ ' explained, ' ~
+              (explain_asked | default(0)) ~ ' asked' ~
+              ((': ' ~ (explain_outcomes | default([]) | join(', '))) if explain_outcomes | default([]) | length > 0 else '')) }}
+
+    # Job artifacts: the next platform run reads explained from them.
+    - name: Publish the explanations as job artifacts
+      ansible.builtin.set_stats:
+        aggregate: false
+        per_host: false
+        data: >-
+          {{ {'record_kind': 'explanation', 'model_enabled': explain_on | bool,
+              'candidates': explain_ranked | default([]) | length, 'asked': explain_asked | default(0) | int,
+              'explained': explain_explained | default([]), 'outcomes': explain_outcomes | default([])} }}
+      run_once: true
+      delegate_to: localhost
