@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-07)
+
+A model's words beside the playbooks' facts, and a digest that counts
+kinds. A playbook can ask a language model on an Ollama server to word
+what it already knows: the alerts the runbook map routed and each array's
+digest. The model decides nothing: every number, name and action comes
+from the playbooks, and its answer is shown as a model's words. The digest
+lists the kinds of held notification with their counts, with or without a
+model.
+
+Upgrading from 0.5.1, in this order: sync both platform projects; add the
+new variables to the site files, from `vars/example.yml`
+(`digest_paragraph`, `explain_alerts`, `explain_interval_s`) and from
+`aap/vars/example.yml` (`aap_llm`, `aap_explain_schedule`,
+`aap_digest_paragraph`); rename `digest_subjects_max` to
+`digest_kinds_max` where a site sets it; run `aap/seed.yml` again for the
+template `FlashArray - explain alerts`, its disabled schedule and the
+digest template's variables; restart the alerts and syslog activations to
+pick up their rulebooks. The event sources and the filter are unchanged,
+so an activation needs no new decision environment. Model text stays off
+until a site names a model (README.md, "Model text").
 
 - A playbook can ask a language model to word what it already knows.
   `playbooks/tasks/llm_text.yml` sends instructions and data to an Ollama
@@ -18,8 +38,9 @@
   creates disabled (`aap_llm`, `aap_explain_schedule`).
 - The digest lists the kinds of held notification with their counts,
   the most severe first, in place of the first five subjects. Subjects
-  that differ only in an object name inside a bracket are one kind.
-  `digest_kinds_max` (6) replaces `digest_subjects_max`.
+  that differ only in an object name inside a bracket are one kind, and
+  a rule may name the kind (`digest_kind`), as the syslog audit rule
+  does. `digest_kinds_max` (6) replaces `digest_subjects_max`.
 - Digest paragraph: with `digest_paragraph` (on the platform
   `aap_digest_paragraph`) `playbooks/digest.yml` asks the model to word
   each array's held notifications from counts the playbook makes and
