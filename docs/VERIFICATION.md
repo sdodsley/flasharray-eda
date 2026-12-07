@@ -674,6 +674,15 @@ quarter-hour digest ran a minute later, and the next digest, starting from
 the previous one's finish-time cursor, reported it. A real burst held a
 notification the same way while a critical one still posted.
 
+The digest's list of kinds (2026-12-07) was proved with real alerts. Ten
+scratch pods were stretched to the second array and unstretched in three
+rounds, each raising the pod-offline-on-peer alert on one array, until
+that array's notifications passed the burst threshold. The scheduled
+digest then listed five held notifications as two kinds: the "opened and
+resolved" notices of four pods as one kind with its count, and one
+"resolved" notice. The digest before it listed the one notification held
+until then.
+
 The seed's first run met a gateway 503 on the credential-type lookup and
 passed unchanged on the retry. CI built, smoke-ran and published the
 decision environment on the same commit.
@@ -777,7 +786,9 @@ the controller API, asked the model once, posted the Slack message with
 the array's action and the site's note, and published the key as
 explained; the scheduled jobs before and after it found nothing to
 explain. The answer restated the alert: the array, the severity and the
-array's action.
+array's action. Later that day two pod alerts were open at a poll: the
+rulebook routed each to the runbook job with its description, and the
+next scheduled explain job explained each one once.
 
 Digest paragraph (2026-12-07). `playbooks/digest.yml` ran standalone
 from the platform host with `digest_paragraph` true against gemma3:12b,
@@ -794,6 +805,11 @@ Four runs gave the same two paragraphs.
   and no replacement for them.
 - The answers go through the kinds one by one. They are the list of
   kinds as prose, and no shorter than the list.
+
+On the platform (2026-12-07) the scheduled digest asked the model for the
+array with five held notifications in two kinds. The answer gave the
+total and both kinds with their counts, and the job posted it under the
+list of kinds.
 
 ## Replayed only
 
@@ -841,12 +857,11 @@ event takes the same path as a live one.
   standalone one is unit-tested.
 - A model asked from a controller job: the endpoint check ran from the
   platform host's shell and in the execution environment image by hand
-  ("Model text"), not as a job template. The alert explanations ran
-  from their schedule on the platform, but the alerts rulebook handing
-  a routed alert's description to the runbook job was not seen there
-  (that job was launched by hand). The digest paragraph ran standalone;
-  its platform path and its Slack line are unit-tested against a local
-  stand-in only. An `https` model endpoint and a model server
+  ("Model text"), not as a job template. The alert explanations and
+  the digest paragraph ran from their schedules on the platform. A
+  paragraph for several arrays in one run, a kind named by a rule
+  (`digest_kind`) and an answer dropped for a number the counts lack
+  are unit-tested against a local stand-in only. An `https` model endpoint and a model server
   across its own reboot are not exercised either; the lab server speaks
   plain `http`.
 - Scale beyond two arrays.
