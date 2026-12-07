@@ -4,7 +4,9 @@
 # platform the "Slack webhook" credential injects it), posts it to Slack.
 # Extend the tasks for mail / ServiceNow; the rulebooks pass severity,
 # subject, detail, target_array, alert_log and, for array alerts, alert_id
-# and alert_code. Every alert-log line, whichever playbook writes it,
+# and alert_code. A rule whose subject carries text a person typed also
+# passes digest_kind, the name the digest's model paragraph counts the
+# notification under (tasks/digest_paragraph.yml). Every alert-log line, whichever playbook writes it,
 # carries time, kind, severity and array plus kind-specific fields; keep that
 # shape when adding a playbook. A failed Slack post is reported and never
 # fails the notification: the alert log is the record, Slack is the pager.
@@ -50,6 +52,7 @@
           detail: "{{ ('' if (detail | default(none)) is none else detail) | trim | string }}"
           alert_id: "{{ omit if (alert_id | default('', true) | string | length == 0) else (alert_id | string) }}"
           alert_code: "{{ omit if (alert_code | default('', true) | string | length == 0) else (alert_code | string) }}"
+          digest_kind: "{{ omit if (digest_kind | default('', true) | string | length == 0) else (digest_kind | string) }}"
 
     - name: Read the Slack webhook from the environment
       ansible.builtin.set_fact:

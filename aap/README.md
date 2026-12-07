@@ -330,7 +330,10 @@ channel with its link into the platform.
   and reach both templates; the platform token needs read on the
   controller's jobs. Standalone, the alerts rulebook runs the same
   playbook on a tick and both playbooks read the alert log instead of the
-  API.
+  API. With `aap_digest_paragraph: true` and `aap_llm` set, the job also
+  asks the model for a paragraph under each array's digest, worded from
+  counts the playbook makes ([README.md](../README.md#model-text)); the
+  seed refuses it without a model.
 - **`FlashArray - explain alerts (every five minutes)`** runs
   `playbooks/explain_alerts.yml`: a language model's words on the
   routed alerts ([README.md](../README.md#model-text)). It is created

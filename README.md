@@ -338,7 +338,8 @@ where the notify template carries the platform token credential. From
 
 `playbooks/digest.yml` posts one message per array for the records held
 since the last digest: the count, the counts per severity and the first
-subjects. Standalone, the alerts rulebook's tick runs it every
+subjects. With `digest_paragraph` a model's paragraph follows them
+([Model text](#model-text)). Standalone, the alerts rulebook's tick runs it every
 `digest_interval_s` seconds and `notify.yml` takes the playbook defaults
 (six in fifteen minutes), since the rules pass no digest variables. On the
 platform the seed's quarter-hour schedule runs it.
@@ -363,8 +364,8 @@ decide ([slack/README.md](slack/README.md)). It:
 
 A playbook can ask a language model to word what it already knows. This
 is off by default and no rule, remediation or notification depends on
-it. One use ships: `playbooks/explain_alerts.yml`, a model's words on
-the routed alerts.
+it. Two uses ship: `playbooks/explain_alerts.yml`, a model's words on
+the routed alerts, and a paragraph under each array's digest.
 
 `playbooks/tasks/llm_text.yml` is the one place a model is asked. A
 playbook that has built its own text includes it with instructions
@@ -421,6 +422,36 @@ Standalone, set `explain_alerts: true` in the vars file and enable a
 model in the env file; the alerts rulebook then runs the playbook every
 `explain_interval_s` seconds. On the platform, set `aap_llm` and enable
 `aap_explain_schedule` ([aap/README.md](aap/README.md), "Schedules").
+
+### Digest paragraph
+
+With `digest_paragraph` true, `playbooks/digest.yml` asks the model for
+a paragraph under each array's digest. The digest runs on its schedule
+as before, and its own lines are the same with or without a model.
+
+- The playbook counts the array's held notifications per severity and
+  kind and hands the model those counts, the most severe first. The
+  kind is the subject without the object name inside a bracket, so
+  `(pod:one): offline on peer` and `(pod:two): offline on peer` are
+  one kind counted twice. Past `digest_kinds_max` (6) kinds the rest
+  are one sum.
+- A subject that carries text a person typed stays out of the
+  request. The rule passes `digest_kind` to `notify.yml`, and the
+  notification is counted under that name; the syslog rulebook's
+  audit rule, whose subject is a command line, does so.
+- One request per array, one at a time, before the digest is posted.
+  The answer is the last line of the array's message, marked "written
+  by a model, not checked", and the digest record in the alert log
+  carries it.
+- An answer with a number that is not in the counts, in digits or
+  spelled out, is dropped, and so is an answer that is cut short. The
+  digest is then posted without a paragraph. A model that does not
+  answer in time is not asked for the other arrays of the same run.
+
+Standalone, set `digest_paragraph: true` in the vars file and enable a
+model in the env file. On the platform, set `aap_llm` and
+`aap_digest_paragraph: true` ([aap/README.md](aap/README.md),
+"Schedules").
 
 ### Checking and choosing a model
 
@@ -564,7 +595,8 @@ The unit tests cover each component without an array:
   playbook runs are skipped without `ansible-playbook`) and covers the
   scoring of `tools/llm_eval.py`; `test_explain_alerts.py` runs
   `explain_alerts.yml` against one local stand-in for the model, the
-  controller and the Slack webhook;
+  controller and the Slack webhook, and `test_digest_paragraph.py`
+  does the same for the digest's paragraph;
 - the orchestrator: `test_orchestrator_bridge.py` runs
   `orchestrator_post.yml` against the mock (skipped without
   `ansible-playbook`), `test_ao_lint.py` covers every linter rule and

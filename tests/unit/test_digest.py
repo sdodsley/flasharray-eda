@@ -422,6 +422,7 @@ def test_digest_reads_the_platform_since_the_previous_digest_job():
             "array": "array-a",
             "severity": "warning",
             "subject": "array-a alert 42: it's <bad> & worse",
+            "digest_kind": "",
         }
     ]
 
@@ -739,6 +740,7 @@ def test_alerts_rulebook_ticks_the_digest_standalone_only():
             "extra_vars": {
                 "alert_log": "{{ alert_log }}",
                 "digest_window_minutes": "{{ digest_window_minutes }}",
+                "digest_paragraph": "{{ digest_paragraph }}",
             },
         }
     }

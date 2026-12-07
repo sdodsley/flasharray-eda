@@ -164,6 +164,10 @@ aap_llm:
 aap_explain_schedule:
   enabled: false
   every_minutes: 5
+# A model's paragraph under each array's digest: "FlashArray - digest"
+# counts the held notifications per severity and kind and asks the model
+# named by aap_llm to word the counts. The seed refuses it without a model.
+aap_digest_paragraph: false
 # What "FlashArray - self check" asks every array to test: alert_watchers (a
 # test e-mail to the watchers named in aap_self_check_alert_watchers, or to
 # every enabled one when the list is empty), syslog_servers (a purity.test

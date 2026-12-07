@@ -53,7 +53,7 @@ RECORDS = [
 COUNTS = ("pending_eradication_volumes", "pending_eradication_snapshots")
 LISTS = ("top_growers", "candidate_targets")
 # left out of the notify record when empty
-OMITTED = ("alert_id", "alert_code")
+OMITTED = ("alert_id", "alert_code", "digest_kind")
 
 
 def _tasks(tasks):

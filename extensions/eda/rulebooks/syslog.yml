@@ -67,6 +67,7 @@
           extra_vars:
             severity: info
             subject: "{{ (event.purefa_syslog.user ~ ' on ' ~ event.purefa_syslog.array ~ ': ' ~ event.purefa_syslog.action) | pprint }}"
+            digest_kind: Human action via syslog audit
             detail: "{{ event.purefa_syslog.fields | pprint }}"
             target_array: "{{ event.purefa_syslog.array | pprint }}"
             alert_log: "{{ alert_log }}"

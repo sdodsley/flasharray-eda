@@ -155,6 +155,12 @@ alert_runbooks_by_type: {}
 # the notify and digest templates.
 digest_interval_s: 900            # standalone tick between digests; production: 900
 digest_window_minutes: 15         # the digest's burst window; the same as notify.yml's
+# A model's paragraph under each array's digest (README.md, Model text): the
+# playbook counts the held notifications per severity and kind and the
+# model words the counts. Nothing is asked unless a model is enabled too
+# (LLM_ENABLED, LLM_URL, LLM_MODEL in the env file). On the platform
+# aap_digest_paragraph and aap_llm (aap/vars/example.yml) take this place.
+digest_paragraph: false
 
 # --- alert explanations (alerts rulebook) ----------------------------------
 # A language model's words on the routed alerts (README.md, Model text).

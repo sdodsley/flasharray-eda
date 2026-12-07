@@ -40,7 +40,7 @@ ARTIFACT_KEYS = {
     "reconcile.yml": {"ntp_changed", "dns_changed"},
     "apply_baseline.yml": {"ntp_changed", "dns_changed", "git_head"},
     "notify.yml": {"record_kind", "severity", "array", "held"},
-    "digest.yml": {"record_kind", "arrays", "held", "read_until"},
+    "digest.yml": {"record_kind", "arrays", "held", "read_until", "paragraphs"},
     "explain_alerts.yml": {"record_kind", "candidates", "asked", "explained"},
     "alert_runbook.yml": {"record_kind", "severity", "array", "ticket_key"},
     "alertmanager_silence.yml": {"silence_id", "mode"},

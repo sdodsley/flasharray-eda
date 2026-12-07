@@ -245,6 +245,7 @@
           extra_vars:
             alert_log: "{{ alert_log }}"
             digest_window_minutes: "{{ digest_window_minutes }}"
+            digest_paragraph: "{{ digest_paragraph }}"
 
 # A model's words on the routed alerts, off unless explain_alerts is true
 # and a model is enabled; standalone only, the platform runs the same

@@ -20,6 +20,11 @@
 # record per array is appended to the alert log; standalone that is how the
 # next run knows where this one ended, and the artifacts carry read_until
 # for the next platform run. Nothing here reaches an array.
+# With digest_paragraph true and a model enabled (tasks/llm_text.yml) each
+# array's digest ends with a paragraph a model wrote from counts made here
+# (tasks/digest_paragraph.yml), named as a model's. The lines above it are
+# the same with or without a model, and a model that says nothing leaves
+# the digest as it is.
 - name: Post a digest of the held notifications
   hosts: localhost
   gather_facts: false
@@ -28,6 +33,18 @@
     # subjects listed per array; the rest is a count
     digest_subjects_max: 5
     digest_icon: ":incoming_envelope:"
+    # a model's paragraph under each array's digest; off by default
+    digest_paragraph: false
+    # kinds of notification handed to the model per array; the rest is
+    # one sum
+    digest_kinds_max: 6
+    # the instructions tools/llm_eval.py measures
+    # (tests/fixtures/llm/cases.json)
+    digest_system: >-
+      The notifications were held back during a burst and are already
+      counted. Say in at most three short sentences what was held for this
+      array, naming the groups with their counts as given, the most severe
+      first.
   tasks:
     - name: Note whether the platform token is at hand
       ansible.builtin.set_fact:
@@ -120,15 +137,17 @@
         msg: "controller read failed: previous digest {{ previous_digest.status | default(0) }}, notify jobs {{ notify_jobs.status | default(0) }}; the digest covers what was read"
 
     # One record per held job in the shape the alert log's records have, so
-    # both paths share the grouping below; the subject travels in the job's
-    # extra vars, held, array and severity in its artifacts.
+    # both paths share the grouping below; the subject and the rule's
+    # digest_kind travel in the job's extra vars, held, array and severity
+    # in its artifacts.
     - name: Shape the held notify jobs as records
       when: digest_from_platform | bool
       ansible.builtin.set_fact:
         held_records: >-
           {{ held_records | default([]) + [{'array': item.artifacts.array | default(''),
                                             'severity': item.artifacts.severity | default('warning'),
-                                            'subject': (item.extra_vars | default('{}') | from_json).subject | default('')}] }}
+                                            'subject': (item.extra_vars | default('{}') | from_json).subject | default(''),
+                                            'digest_kind': (item.extra_vars | default('{}') | from_json).digest_kind | default('')}] }}
       loop: "{{ notify_jobs.json.results | default([]) | selectattr('artifacts.held', 'defined') | selectattr('artifacts.held', 'equalto', true) | list }}"
       loop_control:
         label: "{{ item.id | default('') }}"
@@ -160,6 +179,17 @@
         group: "{{ held_records | selectattr('array', 'equalto', item) | list }}"
       loop: "{{ digest_arrays }}"
 
+    # One request per array, one at a time, before anything is posted: the
+    # model's words go under the array's own digest or nowhere.
+    - name: Ask the model to word each array's counts, one at a time
+      when: digest_paragraph | bool
+      ansible.builtin.include_tasks:
+        file: "{{ playbook_dir }}/tasks/digest_paragraph.yml"
+      loop: "{{ digest_groups | default([]) }}"
+      loop_control:
+        loop_var: digest_array
+        label: "{{ digest_array.array }}"
+
     - name: Read the Slack webhook from the environment
       ansible.builtin.set_fact:
         slack_webhook: "{{ lookup('env', 'SLACK_WEBHOOK_URL') }}"
@@ -184,7 +214,12 @@
           {% for subject in item.subjects[:digest_subjects_max] %}
           - {{ subject | replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;') }}
           {% endfor %}
-          {{ ('and ' ~ (item.count - digest_subjects_max) ~ ' more') if item.count > digest_subjects_max else '' }}
+          {% if item.count > digest_subjects_max %}
+          and {{ item.count - digest_subjects_max }} more
+          {% endif %}
+          {% if (digest_paragraphs | default({}))[item.array] is defined %}
+          written by a model ({{ digest_paragraphs[item.array].model }}) from this digest's counts, not checked: {{ digest_paragraphs[item.array].text | replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;') }}
+          {% endif %}
       loop: "{{ digest_groups | default([]) }}"
       loop_control:
         label: "{{ item.array }}"
@@ -205,7 +240,9 @@
         path: "{{ alert_log }}"
         create: true
         mode: "0600"
-        line: "{{ {'time': digest_time, 'kind': 'digest', 'severity': 'info', 'array': item.array, 'count': item.count, 'since': digest_since} | to_json }}"
+        line: "{{ {'time': digest_time, 'kind': 'digest', 'severity': 'info', 'array': item.array, 'count': item.count, 'since': digest_since}
+                   | combine({'paragraph': digest_paragraphs[item.array].text, 'model': digest_paragraphs[item.array].model}
+                             if (digest_paragraphs | default({}))[item.array] is defined else {}) | to_json }}"
       loop: "{{ digest_groups | default([]) }}"
       loop_control:
         label: "{{ item.array }}"
@@ -224,6 +261,8 @@
         per_host: false
         data: >-
           {{ {'record_kind': 'digest', 'arrays': digest_groups | default([]) | length, 'held': held_records | default([]) | length,
-              'read_until': digest_read_until | default(digest_since)} }}
+              'read_until': digest_read_until | default(digest_since),
+              'paragraphs': digest_paragraphs | default({}) | length,
+              'paragraph_outcomes': digest_paragraph_outcomes | default([])} }}
       run_once: true
       delegate_to: localhost

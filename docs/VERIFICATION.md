@@ -767,7 +767,33 @@ nothing left.
   model used it in none of four answers. The playbook shows the note
   itself and the model is handed the alert's own text only.
 
-## Replayed only
+On the platform (2026-12-07) the seed created the template and its
+schedule, enabled, against the same model. A stretched pod went offline
+on its peer and came back between two polls, so the rulebook notified
+and routed nothing. `FlashArray - alert runbook` was then launched by
+hand with that alert's own text, as the rulebook launches it. The next
+scheduled `FlashArray - explain alerts` job read the runbook job through
+the controller API, asked the model once, posted the Slack message with
+the array's action and the site's note, and published the key as
+explained; the scheduled jobs before and after it found nothing to
+explain. The answer restated the alert: the array, the severity and the
+array's action.
+
+Digest paragraph (2026-12-07). `playbooks/digest.yml` ran standalone
+from the platform host with `digest_paragraph` true against gemma3:12b,
+without a Slack webhook. The subjects, severities and arrays of the
+sixteen newest notify jobs of the platform (two arrays, five and eleven
+notifications) were written as held records into a scratch alert log.
+Four runs gave the same two paragraphs.
+
+- Every count in the answers was a count the playbook made, spelled
+  out, and no answer added a number, a cause or advice.
+- The answer for the array with six kinds named five and left one out
+  (one notification of eleven), and neither answer gave the array's
+  total. The paragraph is a reading aid under the digest's own lines
+  and no replacement for them.
+- The answers go through the kinds one by one. They are the list of
+  kinds as prose, and no shorter than the list.
 
 ## Replayed only
 
@@ -816,9 +842,11 @@ event takes the same path as a live one.
 - A model asked from a controller job: the endpoint check ran from the
   platform host's shell and in the execution environment image by hand
   ("Model text"), not as a job template. The alert explanations ran
-  standalone; their platform path (the controller read, the schedule,
-  the seed's template) and their Slack message are unit-tested against
-  a local stand-in only. An `https` model endpoint and a model server
+  from their schedule on the platform, but the alerts rulebook handing
+  a routed alert's description to the runbook job was not seen there
+  (that job was launched by hand). The digest paragraph ran standalone;
+  its platform path and its Slack line are unit-tested against a local
+  stand-in only. An `https` model endpoint and a model server
   across its own reboot are not exercised either; the lab server speaks
   plain `http`.
 - Scale beyond two arrays.
