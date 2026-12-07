@@ -1,7 +1,8 @@
 # Copyright 2026 Everpure, Inc.
 # SPDX-License-Identifier: Apache-2.0
-"""A model's paragraph under each array's digest. playbooks/digest.yml counts
-an array's held notifications per severity and kind, hands the counts to the
+"""The kinds a digest lists and a model's paragraph under them.
+playbooks/digest.yml counts an array's held notifications per severity and
+kind and lists the kinds itself; switched on, it also hands the counts to the
 model through playbooks/tasks/llm_text.yml and puts the answer under the
 array's own digest lines, named as a model's. The digest is the same with or
 without a model, an answer with a number the counts lack is dropped, and the
@@ -27,6 +28,7 @@ PLAYBOOKS = ROOT / "playbooks"
 DIGEST = PLAYBOOKS / "digest.yml"
 NOTIFY = PLAYBOOKS / "notify.yml"
 PARAGRAPH = PLAYBOOKS / "tasks" / "digest_paragraph.yml"
+KINDS = PLAYBOOKS / "tasks" / "digest_kinds.yml"
 RULEBOOKS = ROOT / "extensions" / "eda" / "rulebooks"
 SEED = ROOT / "aap" / "seed.yml"
 EXAMPLE = ROOT / "aap" / "vars" / "example.yml"
@@ -349,12 +351,12 @@ def test_a_subject_a_person_typed_is_counted_under_the_name_its_rule_gives():
     )
     reduce = next(
         t
-        for t in _tasks(_load(PARAGRAPH))
+        for t in _load(KINDS)
         if t["name"] == "Reduce the array's held notifications to severity and kind"
     )
     assert (
         "map(attribute='digest_kind', default='')"
-        in reduce["ansible.builtin.set_fact"]["paragraph_keys"]
+        in reduce["ansible.builtin.set_fact"]["kinds_keys"]
     )
 
 
@@ -365,6 +367,19 @@ def test_the_digest_asks_nothing_unless_the_paragraph_is_switched_on(tmp_path, s
     assert rc == 0, output
     assert site.asked == []
     assert len(site.slack) == 2 and "model" not in "".join(site.slack)
+    # the kinds and their counts are the digest's own lines, model or not,
+    # and the job says them
+    assert "array-b: 2 held, 2 warning No enabled alert watcher on array-b" in output
+    assert site.slack[0].splitlines()[1:] == [
+        "critical 1, warning 4, info 2",
+        "- critical: Drive issue on array-a",
+        "- warning, 4 times: array-a alert 120 opened and resolved: (pod): offline on peer",
+        "- info, 2 times: array-a: syslog test line received",
+    ]
+    assert site.slack[1].splitlines()[1:] == [
+        "critical 0, warning 2, info 0",
+        "- warning, 2 times: No enabled alert watcher on array-b",
+    ]
     assert [r["kind"] for r in log[-2:]] == ["digest", "digest"]
     assert all("paragraph" not in r for r in log)
 
@@ -412,12 +427,13 @@ def test_the_model_words_the_counts_and_the_digest_shows_it_as_a_models(tmp_path
     lines = a.splitlines()
     assert lines[0].startswith(":incoming_envelope: *DIGEST* array-a: 7 notifications")
     assert lines[1] == "critical 1, warning 4, info 2"
-    assert lines[2].startswith("- array-a alert 120 opened and resolved: (pod:pod-1)")
-    assert lines[7] == "and 2 more"
-    assert lines[8] == MARK + (
+    assert lines[2] == "- critical: Drive issue on array-a"
+    assert lines[3].startswith("- warning, 4 times: array-a alert 120 opened")
+    assert lines[4] == "- info, 2 times: array-a: syslog test line received"
+    assert lines[5] == MARK + (
         "For array-a 7 were held: 1 critical drive issue &amp; 4 &lt;pod&gt; warnings."
     )
-    assert len(lines) == 9
+    assert len(lines) == 6
     assert (
         b.splitlines()[-1]
         == MARK + "Two watcher warnings were held for array-b, one kind."
@@ -441,7 +457,9 @@ def test_an_answer_with_a_number_the_counts_lack_is_dropped(tmp_path, site):
     assert len(site.asked) == 2
     a, b = site.slack
     assert (
-        "model" not in a and "5550100" not in a and a.splitlines()[-1] == "and 2 more"
+        "model" not in a
+        and "5550100" not in a
+        and a.splitlines()[-1].startswith("- info")
     )
     assert b.splitlines()[-1] == MARK + "For array-b 2 warnings were held."
     assert "no paragraph for array-a: unknown_number" in output
@@ -465,8 +483,8 @@ def test_a_typed_command_line_never_reaches_the_model(tmp_path, site):
         {"severity": "info", "subject": "Human action via syslog audit", "count": 3},
     ]
     assert "banner" not in json.dumps(request) and "pureuser" not in json.dumps(request)
-    # the digest's own lines show the subject as it is
-    assert "- " + typed in site.slack[0]
+    # the digest lists the kind by the name its rule gave
+    assert "- info, 3 times: Human action via syslog audit" in site.slack[0]
 
 
 @needs_ansible
@@ -488,6 +506,12 @@ def test_past_the_most_kinds_the_rest_is_one_sum(tmp_path, site):
         ("warning", 6),
     ]
     assert data["groups"][-1]["subject"] == "other notifications"
+    assert site.slack[0].splitlines()[2:6] == [
+        "- critical: Drive issue on array-a",
+        "- warning: Host host-0 on array-a recovered",
+        "- warning: Host host-1 on array-a recovered",
+        "and 6 more of 4 other kinds",
+    ]
     assert sum(g["count"] for g in data["groups"]) == data["held"]
 
 
@@ -579,4 +603,10 @@ def test_on_the_platform_the_counts_come_from_the_held_notify_jobs(tmp_path, sit
     ]
     (message,) = site.slack
     assert message.splitlines()[-1] == MARK + "4 were held for array-b."
+    # a kind that came once is shown as its subject, typed or not
+    assert message.splitlines()[2:5] == [
+        "- critical: Controller failover on array-b: primary is now ct1",
+        "- warning, 2 times: array-b alert 42: (hardware): Drive failed",
+        "- info: pureuser on array-b: purevol destroy vol-1",
+    ]
     assert "a-token" not in output

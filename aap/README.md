@@ -323,7 +323,8 @@ channel with its link into the platform.
   the previous successful digest's read (its `read_until` artifact; the
   last window when there is none), keeps those whose artifacts say `held`,
   and posts one message per array through the Slack webhook credential:
-  the count, the counts per severity and the first five subjects. A notify
+  the count, the counts per severity and the kinds of notification with
+  their counts. A notify
   job's artifacts exist only once it has finished, so the boundary is a
   finish time: a job still running when one digest reads the API is read
   by the next. The three `digest_*` settings sit in `aap_job_extra_vars`

@@ -1,0 +1,57 @@
+---
+# Copyright 2026 Everpure, Inc.
+# SPDX-License-Identifier: Apache-2.0
+#
+# One array of playbooks/digest.yml (digest_array, an entry of
+# digest_groups): count the array's held notifications per severity and
+# kind and keep the kinds for the array's digest (digest_kinds, by array).
+# The kind is the subject without the name of the object inside a bracket,
+# so "(pod:one): offline on peer" and "(pod:two): offline on peer" are one
+# kind, "(pod): offline on peer", counted twice. A notification whose rule
+# names a digest_kind (its subject carries text a person typed) is counted
+# under that name. Each kind keeps the subject of its first notification
+# (first), which the digest shows for a kind that came once. The kinds are
+# in the order the digest lists them: the most severe first and the largest
+# first within a severity.
+- name: Reduce the array's held notifications to severity and kind
+  ansible.builtin.set_fact:
+    kinds_keys: >-
+      {{ kinds_held | map(attribute='severity', default='warning') | map('string')
+         | zip(kinds_held | map(attribute='digest_kind', default='') | map('string')
+               | zip(kinds_held | map(attribute='subject', default='') | map('string')
+                     | map('regex_replace', ':[^()]*[)]', ')') | map('default', 'notification', true))
+               | map('select') | map('first'))
+         | map('join', '|') | list }}
+    kinds_subjects: "{{ kinds_held | map(attribute='subject', default='') | map('string') | list }}"
+    kinds_counted: []
+  vars:
+    kinds_held: "{{ held_records | default([]) | selectattr('array', 'equalto', digest_array.array) | list }}"
+
+- name: Count each kind
+  ansible.builtin.set_fact:
+    kinds_counted: >-
+      {{ kinds_counted + [{'severity': item.split('|', 1)[0],
+                           'subject': item.split('|', 1)[1],
+                           'count': kinds_keys | select('equalto', item) | list | length,
+                           'first': kinds_keys | zip(kinds_subjects) | selectattr(0, 'equalto', item) | map(attribute=1) | first}] }}
+  loop: "{{ kinds_keys | unique }}"
+  loop_control:
+    label: "{{ item | truncate(80) }}"
+
+- name: Keep the array's kinds, the most severe and then the largest first
+  ansible.builtin.set_fact:
+    digest_kinds: >-
+      {{ digest_kinds | default({})
+         | combine({digest_array.array:
+                    (by_count | selectattr('severity', 'equalto', 'critical') | list)
+                    + (by_count | selectattr('severity', 'equalto', 'warning') | list)
+                    + (by_count | selectattr('severity', 'equalto', 'info') | list)
+                    + (by_count | rejectattr('severity', 'in', ['critical', 'warning', 'info']) | list)}) }}
+  vars:
+    by_count: "{{ kinds_counted | sort(attribute='count', reverse=true) }}"
+
+- name: Show the array's kinds
+  ansible.builtin.debug:
+    msg: >-
+      {{ digest_array.array }}: {{ digest_array.count }} held,
+      {% for kind in digest_kinds[digest_array.array] %}{{ kind.count }} {{ kind.severity }} {{ kind.subject }}{{ '' if loop.last else '; ' }}{% endfor %}

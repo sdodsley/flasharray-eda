@@ -1,8 +1,8 @@
 ---
 # Digest of the notifications notify.yml held during a burst: one Slack
-# message per array with the count, the counts per severity and the first
-# subjects, so a storm from one array is one post while every record stays
-# in the alert log. Standalone the alerts rulebook runs this on a tick every
+# message per array with the count, the counts per severity and the kinds
+# of notification with their counts (tasks/digest_kinds.yml), so a storm
+# from one array is one post while every record stays in the alert log. Standalone the alerts rulebook runs this on a tick every
 # digest_interval_s seconds and the held records are the alert log's notify
 # records with held true after the last digest record it appended (every
 # held record in the log when there is none: a log without a digest record
@@ -21,7 +21,7 @@
 # next run knows where this one ended, and the artifacts carry read_until
 # for the next platform run. Nothing here reaches an array.
 # With digest_paragraph true and a model enabled (tasks/llm_text.yml) each
-# array's digest ends with a paragraph a model wrote from counts made here
+# array's digest ends with a paragraph a model wrote from the same counts
 # (tasks/digest_paragraph.yml), named as a model's. The lines above it are
 # the same with or without a model, and a model that says nothing leaves
 # the digest as it is.
@@ -30,14 +30,11 @@
   gather_facts: false
   vars:
     digest_window_minutes: 15
-    # subjects listed per array; the rest is a count
-    digest_subjects_max: 5
+    # kinds listed per array, and handed to a model; the rest is one sum
+    digest_kinds_max: 6
     digest_icon: ":incoming_envelope:"
     # a model's paragraph under each array's digest; off by default
     digest_paragraph: false
-    # kinds of notification handed to the model per array; the rest is
-    # one sum
-    digest_kinds_max: 6
     # the instructions tools/llm_eval.py measures
     # (tests/fixtures/llm/cases.json)
     digest_system: >-
@@ -173,11 +170,18 @@
                                              'count': group | length,
                                              'critical': group | selectattr('severity', 'equalto', 'critical') | list | length,
                                              'warning': group | selectattr('severity', 'equalto', 'warning') | list | length,
-                                             'info': group | selectattr('severity', 'equalto', 'info') | list | length,
-                                             'subjects': group | map(attribute='subject') | list}] }}
+                                             'info': group | selectattr('severity', 'equalto', 'info') | list | length}] }}
       vars:
         group: "{{ held_records | selectattr('array', 'equalto', item) | list }}"
       loop: "{{ digest_arrays }}"
+
+    - name: Count each array's kinds of notification
+      ansible.builtin.include_tasks:
+        file: "{{ playbook_dir }}/tasks/digest_kinds.yml"
+      loop: "{{ digest_groups | default([]) }}"
+      loop_control:
+        loop_var: digest_array
+        label: "{{ digest_array.array }}"
 
     # One request per array, one at a time, before anything is posted: the
     # model's words go under the array's own digest or nowhere.
@@ -195,8 +199,10 @@
         slack_webhook: "{{ lookup('env', 'SLACK_WEBHOOK_URL') }}"
       no_log: true
 
-    # The line breaks are the block scalar's (a '\n' inside a Jinja
-    # expression is two characters); Slack wants &, < and > escaped.
+    # A kind that came once is shown as its subject, a kind that came more
+    # often as the kind with its count. The line breaks are the block
+    # scalar's (a '\n' inside a Jinja expression is two characters); Slack
+    # wants &, < and > escaped.
     - name: Post one digest per array to Slack
       when: slack_webhook | length > 0
       ansible.builtin.uri:
@@ -208,14 +214,15 @@
         status_code: [200]
         timeout: 15
       vars:
+        kinds: "{{ (digest_kinds | default({}))[item.array] | default([]) }}"
         digest_text: |-
           {{ digest_icon }} *DIGEST* {{ item.array }}: {{ item.count }} notification{{ '' if item.count == 1 else 's' }} held since {{ digest_since or 'the alert log began' }} (burst window {{ digest_window_minutes }} min)
           critical {{ item.critical }}, warning {{ item.warning }}, info {{ item.info }}
-          {% for subject in item.subjects[:digest_subjects_max] %}
-          - {{ subject | replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;') }}
+          {% for kind in kinds[:digest_kinds_max | int] %}
+          - {{ kind.severity }}{{ (', ' ~ kind.count ~ ' times') if kind.count > 1 else '' }}: {{ (kind.subject if kind.count > 1 else kind.first) | replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;') }}
           {% endfor %}
-          {% if item.count > digest_subjects_max %}
-          and {{ item.count - digest_subjects_max }} more
+          {% if kinds | length > digest_kinds_max | int %}
+          and {{ kinds[digest_kinds_max | int:] | map(attribute='count') | sum }} more of {{ kinds | length - digest_kinds_max | int }} other kind{{ '' if kinds | length - digest_kinds_max | int == 1 else 's' }}
           {% endif %}
           {% if (digest_paragraphs | default({}))[item.array] is defined %}
           written by a model ({{ digest_paragraphs[item.array].model }}) from this digest's counts, not checked: {{ digest_paragraphs[item.array].text | replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;') }}

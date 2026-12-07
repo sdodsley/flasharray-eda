@@ -3,58 +3,22 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # One array of playbooks/digest.yml (digest_array, an entry of
-# digest_groups): count the array's held notifications per severity and
-# kind in code, ask the model to word those counts, and keep the answer
-# for the array's digest. The kind is the subject without the name of the
-# object inside a bracket, so "(pod:one): offline on peer" and
-# "(pod:two): offline on peer" are one kind, "(pod): offline on peer",
-# counted twice. A notification whose rule names a digest_kind (its subject
-# carries text a person typed) is counted under that name and its subject
-# stays out of the request. The kinds go to the model the most severe first and the
-# largest first within a severity; past digest_kinds_max the rest are one
-# kind, "other notifications", with their sum. An answer with a number that
-# is nowhere in what the model was handed, in digits or spelled out from
-# two to twenty, is dropped (unknown_number), and
-# so is every other answer that is not ok: the digest is then posted as it
-# is without a model. After a model that is disabled, did not answer in
-# time or could not be reached the rest of the run asks nothing more
-# (digest_paragraph_stop).
+# digest_groups): ask the model to word the counts the digest made for the
+# array (digest_kinds, tasks/digest_kinds.yml) and keep the answer for the
+# array's digest. The model is handed the kinds with their severity and
+# count, in the digest's order, and nothing else: a kind is a subject
+# without its object names in brackets, or the name a rule gave a subject
+# that carries text a person typed, so no such subject is in the request.
+# Past digest_kinds_max the rest are one kind, "other notifications", with
+# their sum. An answer with a number that is nowhere in what the model was
+# handed, in digits or spelled out from two to twenty, is dropped
+# (unknown_number), and so is every other answer that is not ok: the
+# digest is then posted as it is without a model. After a model that is
+# disabled, did not answer in time or could not be reached the rest of the
+# run asks nothing more (digest_paragraph_stop).
 - name: Word one array's digest
   when: not (digest_paragraph_stop | default(false) | bool)
   block:
-    - name: Reduce the array's held notifications to severity and kind
-      ansible.builtin.set_fact:
-        paragraph_keys: >-
-          {{ paragraph_held | map(attribute='severity', default='warning') | map('string')
-             | zip(paragraph_held | map(attribute='digest_kind', default='') | map('string')
-                   | zip(paragraph_held | map(attribute='subject', default='') | map('string')
-                         | map('regex_replace', ':[^()]*[)]', ')') | map('default', 'notification', true))
-                   | map('select') | map('first'))
-             | map('join', '|') | list }}
-        paragraph_counted: []
-      vars:
-        paragraph_held: "{{ held_records | default([]) | selectattr('array', 'equalto', digest_array.array) | list }}"
-
-    - name: Count each kind
-      ansible.builtin.set_fact:
-        paragraph_counted: >-
-          {{ paragraph_counted + [{'severity': item.split('|', 1)[0],
-                                   'subject': item.split('|', 1)[1],
-                                   'count': paragraph_keys | select('equalto', item) | list | length}] }}
-      loop: "{{ paragraph_keys | unique }}"
-      loop_control:
-        label: "{{ item | truncate(80) }}"
-
-    - name: Put the most severe and then the largest kinds first
-      ansible.builtin.set_fact:
-        paragraph_sorted: >-
-          {{ (by_count | selectattr('severity', 'equalto', 'critical') | list)
-             + (by_count | selectattr('severity', 'equalto', 'warning') | list)
-             + (by_count | selectattr('severity', 'equalto', 'info') | list)
-             + (by_count | rejectattr('severity', 'in', ['critical', 'warning', 'info']) | list) }}
-      vars:
-        by_count: "{{ paragraph_counted | sort(attribute='count', reverse=true) }}"
-
     - name: Put the counts together
       ansible.builtin.set_fact:
         paragraph_data: >-
@@ -67,6 +31,9 @@
                              'count': paragraph_rest | map(attribute='count') | sum}]
                            if paragraph_rest | length > 0 else [])} }}
       vars:
+        paragraph_sorted: >-
+          {{ digest_kinds[digest_array.array] | map('dict2items') | map('rejectattr', 'key', 'equalto', 'first')
+             | map('list') | map('items2dict') | list }}
         paragraph_rest: "{{ paragraph_sorted[digest_kinds_max | int:] }}"
 
     - name: Ask the model

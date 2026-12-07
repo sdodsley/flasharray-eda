@@ -16,6 +16,10 @@
   `explain_alerts` is true, on the platform from the schedule
   `FlashArray - explain alerts (every five minutes)`, which the seed
   creates disabled (`aap_llm`, `aap_explain_schedule`).
+- The digest lists the kinds of held notification with their counts,
+  the most severe first, in place of the first five subjects. Subjects
+  that differ only in an object name inside a bracket are one kind.
+  `digest_kinds_max` (6) replaces `digest_subjects_max`.
 - Digest paragraph: with `digest_paragraph` (on the platform
   `aap_digest_paragraph`) `playbooks/digest.yml` asks the model to word
   each array's held notifications from counts the playbook makes and

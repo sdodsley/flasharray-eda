@@ -368,7 +368,8 @@ shortened. The rule carries no throttle: ansible-rulebook rejects
   record, ticket or remediation waits behind an answer.
 - The digest's paragraph is worded from counts, and the counts stay.
   `digest.yml` counts the held notifications per severity and kind
-  itself, posts its own lines whatever the model says, and drops an
+  itself, lists the kinds in its own lines whatever the model says,
+  hands the model the same counts and drops an
   answer that states a number the counts lack. A subject that is a
   command line a person typed is counted under the name its rule
   gives and is never sent.

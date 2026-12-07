@@ -630,7 +630,6 @@ def test_digest_groups_the_held_records_per_array():
             "critical": 1,
             "warning": 2,
             "info": 1,
-            "subjects": ["a1", "a2", "a3", "a4"],
         }
     ]
 
@@ -650,7 +649,7 @@ def test_digest_posts_one_message_per_array_and_records_each():
     text = post["vars"]["digest_text"]
     lines = text.splitlines()
     # the header names the array, the count and the window; then the
-    # counts per severity; then the first subjects as bullets, escaped
+    # counts per severity; then the kinds as bullets, escaped
     assert "{{ item.array }}" in lines[0] and "{{ item.count }}" in lines[0]
     assert "{{ digest_window_minutes }}" in lines[0]
     # an empty start (standalone, no digest record yet) reads as words
@@ -659,10 +658,18 @@ def test_digest_posts_one_message_per_array_and_records_each():
         lines[1]
         == "critical {{ item.critical }}, warning {{ item.warning }}, info {{ item.info }}"
     )
-    assert "{% for subject in item.subjects[:digest_subjects_max] %}" in text
+    assert "{% for kind in kinds[:digest_kinds_max | int] %}" in text
+    assert post["vars"]["kinds"] == (
+        "{{ (digest_kinds | default({}))[item.array] | default([]) }}"
+    )
+    count = _task(play, "Count each array's kinds of notification")
+    assert count["ansible.builtin.include_tasks"]["file"].endswith(
+        "tasks/digest_kinds.yml"
+    )
+    assert "when" not in count  # the kinds are the digest's own, model or not
     assert "replace('&', '&amp;') | replace('<', '&lt;') | replace('>', '&gt;')" in text
     assert "\\n" not in text  # the block scalar carries the line breaks
-    assert play["vars"]["digest_subjects_max"] == 5
+    assert play["vars"]["digest_kinds_max"] == 6
     # the record per array, in the alert log's shape, with the count
     record = _task(play, "Append one digest record per array to the alert log")
     assert record["loop"] == "{{ digest_groups | default([]) }}"

@@ -337,8 +337,13 @@ where the notify template carries the platform token credential. From
 - a count that cannot be made holds nothing.
 
 `playbooks/digest.yml` posts one message per array for the records held
-since the last digest: the count, the counts per severity and the first
-subjects. With `digest_paragraph` a model's paragraph follows them
+since the last digest: the count, the counts per severity and the kinds
+of notification with their counts, the most severe first. The kind is
+the subject without the object name inside a bracket, so
+`(pod:one): offline on peer` and `(pod:two): offline on peer` are one
+kind, listed once with its count. A kind that came once is shown as its
+subject, and past `digest_kinds_max` (6) kinds the rest are one sum. With
+`digest_paragraph` a model's paragraph follows the list
 ([Model text](#model-text)). Standalone, the alerts rulebook's tick runs it every
 `digest_interval_s` seconds and `notify.yml` takes the playbook defaults
 (six in fifteen minutes), since the rules pass no digest variables. On the
@@ -429,16 +434,15 @@ With `digest_paragraph` true, `playbooks/digest.yml` asks the model for
 a paragraph under each array's digest. The digest runs on its schedule
 as before, and its own lines are the same with or without a model.
 
-- The playbook counts the array's held notifications per severity and
-  kind and hands the model those counts, the most severe first. The
-  kind is the subject without the object name inside a bracket, so
-  `(pod:one): offline on peer` and `(pod:two): offline on peer` are
-  one kind counted twice. Past `digest_kinds_max` (6) kinds the rest
-  are one sum.
+- The model is handed the counts the digest lists
+  ([Notifications](#notifications)): the kinds with their severity
+  and count, the most severe first, and one sum for the kinds past
+  `digest_kinds_max`.
 - A subject that carries text a person typed stays out of the
   request. The rule passes `digest_kind` to `notify.yml`, and the
-  notification is counted under that name; the syslog rulebook's
-  audit rule, whose subject is a command line, does so.
+  notification is counted, and listed when it came more than once,
+  under that name; the syslog rulebook's audit rule, whose subject
+  is a command line, does so.
 - One request per array, one at a time, before the digest is posted.
   The answer is the last line of the array's message, marked "written
   by a model, not checked", and the digest record in the alert log
