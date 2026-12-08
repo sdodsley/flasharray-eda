@@ -1,12 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 (2026-12-08)
+
+Standalone-only variables stay out of the platform activations. Nine
+variables of `vars/example.yml` are read by a standalone rulebook only,
+and every activation carried them, so 0.6.0, which added three, failed
+the nightly definitions check until the activations were recreated. The
+seed and the activation audit leave them out.
+
+Upgrading from 0.6.0: sync both platform projects and update the tree
+`tools/activation_audit.py` runs from; nothing changes in the variables,
+the seeded objects, the decision environment or the running activations.
+A site that came to 0.6.0 without recreating its activations need not
+recreate them: the three variables that release added are among the
+nine. From 0.5.1, follow the 0.6.0 steps and restart the alerts and
+syslog activations in place of recreating them all.
 
 - The seed leaves the variables only a standalone rulebook reads out of
   an activation's extra vars, and `tools/activation_audit.py` does not
   report an activation that carries one. A release that adds such a
   variable to `vars/example.yml` no longer fails the nightly
   `FlashArray - definitions check` or needs the activations recreated.
+- The 0.6.0 section's upgrade paragraph says to recreate the
+  activations. As released it said to restart two of them, which left
+  the nightly check failing.
 
 ## 0.6.0 (2026-12-07)
 

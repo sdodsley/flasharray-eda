@@ -15,7 +15,7 @@
 # the artifact through build_ignore.
 namespace: sdodsley
 name: flasharray_eda
-version: 0.6.0
+version: 0.6.1
 readme: README.md
 authors:
   - sdodsley
