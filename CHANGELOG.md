@@ -17,10 +17,13 @@ new variables to the site files, from `vars/example.yml`
 `aap_digest_paragraph`); rename `digest_subjects_max` to
 `digest_kinds_max` where a site sets it; run `aap/seed.yml` again for the
 template `FlashArray - explain alerts`, its disabled schedule and the
-digest template's variables; restart the alerts and syslog activations to
-pick up their rulebooks. The event sources and the filter are unchanged,
-so an activation needs no new decision environment. Model text stays off
-until a site names a model (README.md, "Model text").
+digest template's variables; recreate the activations with
+`tools/activation_audit.py --recreate`, which gives them the new
+variables and the synced rulebooks (the nightly
+`FlashArray - definitions check` fails until then). The event sources and
+the filter are unchanged, so an activation needs no new decision
+environment. Model text stays off until a site names a model (README.md,
+"Model text").
 
 - A playbook can ask a language model to word what it already knows.
   `playbooks/tasks/llm_text.yml` sends instructions and data to an Ollama
@@ -49,8 +52,7 @@ until a site names a model (README.md, "Model text").
   explanation schedule now starts two minutes past the digest's.
 - The alerts rulebook passes the alert's description to
   `alert_runbook.yml`, whose record carries it and whose job publishes
-  the ticket key as an artifact. Restart the alerts activation to pick
-  up the rulebook.
+  the ticket key as an artifact.
 
 ## 0.5.1 (2026-12-06)
 
