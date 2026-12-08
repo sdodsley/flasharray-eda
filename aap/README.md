@@ -457,6 +457,13 @@ anything is wrong, so a schedule can run it; on a platform seeded with the
 default `aap_eda_activations_enabled: false` every activation is reported
 disabled and the audit exits 1 until they are enabled.
 
+The keys only a standalone rulebook reads (the tick intervals, the webhook
+ports, `dr_drills`, `digest_window_minutes`, `digest_paragraph` and
+`explain_alerts`) are not part of an activation's extra vars. No platform
+rulebook names them, the seed leaves them out, and the audit does not
+report an activation that carries one. A variable added to
+`vars/example.yml` for a standalone ruleset changes no activation.
+
 `--recreate` deletes each activation whose vars differ from the expected
 ones, creates it again with those vars and the same project, rulebook,
 decision environment, credentials, policies and enabled flag, and waits

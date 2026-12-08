@@ -24,6 +24,9 @@ what is covered). The rulebook tests check that:
 - every lowercase variable a rulebook references is documented in
   `vars/example.yml` (uppercase names such as `APPROVAL_TOKEN` are
   environment variables passed with `--env-vars`);
+- every `vars/example.yml` key that no platform rulebook names is on the
+  standalone-only list of `aap/seed.yml` and `tools/activation_audit.py`,
+  which keeps it out of the activations' extra vars;
 - every playbook a rule runs exists;
 - the replay copies under `tests/` are rule-for-rule identical to the real
   rulebooks, throttles included.

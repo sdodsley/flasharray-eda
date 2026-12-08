@@ -545,6 +545,15 @@ new id, and a read-only run then reported all ten clean.
 `tools/ao_sync.py --check` against the live orchestrator exits 0 with the
 nine definitions unchanged.
 
+The standalone-only keys (2026-12-08). The nightly definitions check
+failed after 0.6.0 added three variables to `vars/example.yml`: the ten
+activations, created before it, lacked them. `--recreate` rebuilt the ten
+and the check, launched by hand, passed. With the standalone-only list in
+the seed and the audit, a read-only run reported the same ten activations,
+which carry all nine keys, as clean. No activation was created without
+the nine keys on the platform; the ten had run the 0.6.0 rulebooks for a
+day without the three newest.
+
 The schedules (2026-11-13). The seed created the three schedules with the
 expected next runs (02:00 and 03:00 UTC the next day, Monday 08:00 UTC), the
 two templates with their credentials (the definitions check with the

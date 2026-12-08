@@ -20,11 +20,13 @@ An activation keeps the extra vars it was created with. aap/seed.yml renders
 them from the site vars file laid over vars/example.yml, minus the keys the
 attached credentials inject (purefa_arrays and config_arrays from the fleet
 credential, orchestrator_url from the orchestrator credential when it is
-attached), plus aap_organization. This tool renders the same thing from the
+attached) and the keys only a standalone rulebook reads (STANDALONE_ONLY
+below), plus aap_organization. This tool renders the same thing from the
 same files and compares it with each activation named for a platform
 rulebook file ("FlashArray rulebook - <file>", one per file in
 extensions/eda/rulebooks/platform; --rulebooks names the directory): keys
-that differ, are missing or are extra, values
+that differ, are missing or are extra (a standalone-only key an activation
+carries is none of these), values
 that are still example placeholders (example.com, the documentation IP ranges,
 REPLACE_AT_), and activations that are disabled or not running. The exit
 status is 1 when anything is wrong, so a schedule can run it. With
@@ -57,6 +59,24 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PREFIX = "FlashArray rulebook - "
 INJECTED = ("purefa_arrays", "config_arrays")
+# keys of vars/example.yml that only a standalone rulebook reads: the tick
+# intervals, the variables of the tick rulesets and the webhook ports. The
+# platform rulebooks leave those rulesets out, so no activation reads the
+# keys: aap/seed.yml leaves them out of the extra vars (the same list,
+# standalone_only_keys) and an activation that carries one has not
+# drifted. tests/unit/test_activation_audit.py holds the list against the
+# rulebooks and the seed.
+STANDALONE_ONLY = (
+    "webhook_port",
+    "digest_interval_s",
+    "digest_window_minutes",
+    "digest_paragraph",
+    "explain_alerts",
+    "explain_interval_s",
+    "dr_drill_interval_s",
+    "dr_drills",
+    "approval_port",
+)
 ORCHESTRATOR_CREDENTIAL = "Orchestrator"
 PLACEHOLDER_MARKS = (
     "example.com",
@@ -118,10 +138,11 @@ def env_insecure():
 # ---------------------------------------------------------------- the maths
 def expected_extra_vars(example, site, organization, orchestrator_attached):
     """What the seed renders: the site file over the example, minus the
-    credential-injected keys, plus aap_organization."""
+    credential-injected and the standalone-only keys, plus
+    aap_organization."""
     merged = dict(example or {})
     merged.update(site or {})
-    for key in INJECTED:
+    for key in INJECTED + STANDALONE_ONLY:
         merged.pop(key, None)
     if orchestrator_attached:
         merged.pop("orchestrator_url", None)
@@ -146,9 +167,10 @@ def placeholders(variables, allow=()):
 
 
 def diff_vars(expected, live):
-    """Keys the live activation lacks, has extra, or carries another value for."""
+    """Keys the live activation lacks, has extra, or carries another value
+    for; a standalone-only key it carries is none of these."""
     missing = sorted(k for k in expected if k not in live)
-    extra = sorted(k for k in live if k not in expected)
+    extra = sorted(k for k in live if k not in expected and k not in STANDALONE_ONLY)
     changed = {
         k: (expected[k], live[k])
         for k in sorted(expected)
@@ -190,7 +212,7 @@ def audit_activation(detail, expected, allow=()):
         problems.append(f"extra {key}")
     for key, (want, got) in diff["changed"].items():
         problems.append(f"{key} is {_short(got)}, expected {_short(want)}")
-    for key, value in placeholders(live, allow):
+    for key, value in placeholders(live, tuple(allow) + STANDALONE_ONLY):
         problems.append(f"placeholder {key}={_short(value)}")
     if not detail.get("is_enabled", True):
         problems.append("disabled")

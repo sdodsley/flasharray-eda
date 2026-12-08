@@ -2,13 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """tools/activation_audit.py renders the extra vars the seed would, compares
 them with every FlashArray activation, flags placeholders and disabled
-activations, and recreates only what drifted. Every name here is an example
+activations, and recreates only what drifted; the keys only a standalone
+rulebook reads stay out of both. Every name here is an example
 (no lab host or person)."""
 
 import importlib.util
 import json
 import os
 import pathlib
+import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -21,6 +24,9 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOOL = ROOT / "tools" / "activation_audit.py"
 RESTART_TOOL = ROOT / "tools" / "activation_restart.py"
+SEED = ROOT / "aap" / "seed.yml"
+SEED_TASK = "Credentials and extra vars every activation carries"
+ANSIBLE_PLAYBOOK = shutil.which("ansible-playbook")
 
 
 @pytest.fixture(scope="module")
@@ -127,6 +133,164 @@ def test_audit_names_every_difference_and_drift_is_vars_only(audit):
 
 
 # --- a tiny EDA controller -------------------------------------------------
+def test_standalone_only_keys_stay_out_of_an_activation(audit):
+    example = dict(EXAMPLE, explain_interval_s=300, webhook_port=5000)
+    site = dict(SITE, webhook_port=5010)
+    expected = audit.expected_extra_vars(example, site, "FlashArray", False)
+    assert "explain_interval_s" not in expected and "webhook_port" not in expected
+    assert expected["alerts_interval"] == 60
+    # an activation created with such keys is neither drifted nor reported,
+    # whatever their values
+    live = dict(
+        expected,
+        explain_interval_s=60,
+        webhook_port=5000,
+        dr_drills=[{"target_array": "array-b.example.com"}],
+    )
+    detail = {
+        "extra_var": yaml.safe_dump(live),
+        "is_enabled": True,
+        "status": "running",
+    }
+    assert audit.audit_activation(detail, expected) == []
+    assert audit.has_drift(detail, expected) is False
+    # every other extra key still counts
+    detail["extra_var"] = yaml.safe_dump(dict(live, stale_key=1))
+    assert audit.audit_activation(detail, expected) == ["extra stale_key"]
+    assert audit.has_drift(detail, expected) is True
+
+
+def _named(key, text):
+    """True when the text names the key as a whole word."""
+    pattern = "(?<![A-Za-z0-9_])" + re.escape(key) + "(?![A-Za-z0-9_])"
+    return re.search(pattern, text) is not None
+
+
+class _Loader(yaml.SafeLoader):
+    """SafeLoader that accepts Ansible's !unsafe tag."""
+
+
+_Loader.add_constructor("!unsafe", lambda loader, node: loader.construct_scalar(node))
+
+
+def _seed_task(name):
+    """The seed's task of that name, wherever a block nests it."""
+
+    def walk(tasks):
+        for task in tasks or []:
+            if task.get("name") == name:
+                return task
+            for nested in ("block", "rescue", "always"):
+                found = walk(task.get(nested))
+                if found:
+                    return found
+        return None
+
+    for play in yaml.load(SEED.read_text(), Loader=_Loader):
+        found = walk(play.get("tasks"))
+        if found:
+            return found
+    raise AssertionError(f"aap/seed.yml has no task named {name!r}")
+
+
+def test_standalone_only_list_is_what_no_platform_rulebook_names(audit):
+    rulebooks = ROOT / "extensions" / "eda" / "rulebooks"
+    platform = "\n".join(
+        path.read_text() for path in sorted((rulebooks / "platform").glob("*.yml"))
+    )
+    standalone = "\n".join(path.read_text() for path in sorted(rulebooks.glob("*.yml")))
+    example = yaml.safe_load((ROOT / "vars" / "example.yml").read_text())
+    unnamed = sorted(key for key in example if not _named(key, platform))
+    # a key of vars/example.yml that no platform rulebook names belongs on
+    # STANDALONE_ONLY (and on the seed's standalone_only_keys): left off, it
+    # reaches every activation's extra vars and a release that adds it fails
+    # the nightly definitions check until the activations are recreated
+    assert sorted(audit.STANDALONE_ONLY) == unnamed
+    assert len(set(audit.STANDALONE_ONLY)) == len(audit.STANDALONE_ONLY)
+    for key in audit.STANDALONE_ONLY:
+        assert _named(key, standalone), f"{key} is in no standalone rulebook either"
+
+
+def test_the_seed_leaves_out_the_keys_the_audit_leaves_out(audit):
+    task = _seed_task(SEED_TASK)
+    assert task["vars"]["standalone_only_keys"] == list(audit.STANDALONE_ONLY)
+    facts = task["ansible.builtin.set_fact"]
+    assert "+ standalone_only_keys" in facts["activation_extra_vars"]
+    # the definitions check template takes the whole site vars and the audit
+    # leaves the keys out itself
+    assert "standalone_only_keys" not in facts["activation_site_vars"]
+
+
+@pytest.mark.skipif(ANSIBLE_PLAYBOOK is None, reason="ansible-playbook is not on PATH")
+@pytest.mark.parametrize("seeded", [False, True])
+def test_the_seed_renders_the_extra_vars_the_audit_expects(audit, tmp_path, seeded):
+    task = _seed_task(SEED_TASK)
+    site = {
+        "alerts_interval": 60,
+        "webhook_port": 5010,
+        "orchestrator_url": "https://ao.site:18000",
+    }
+    (tmp_path / "vars").mkdir()
+    (tmp_path / "aap").mkdir()
+    shutil.copy(ROOT / "vars" / "example.yml", tmp_path / "vars" / "example.yml")
+    site_file = tmp_path / "site.yml"
+    site_file.write_text(yaml.safe_dump(site))
+    rendered = tmp_path / "rendered.yml"
+    play = {
+        "hosts": "localhost",
+        "connection": "local",
+        "gather_facts": False,
+        "vars": {
+            "aap_eda_vars_file": str(site_file),
+            "aap_organization": "FlashArray",
+            "orchestrator_seeded": seeded,
+            "fleet_credential_name": "fleet",
+            "platform_credential_name": "platform",
+            "orchestrator_credential_name": "orchestrator",
+        },
+        "tasks": [
+            {
+                "name": task["name"],
+                "vars": task["vars"],
+                "ansible.builtin.set_fact": task["ansible.builtin.set_fact"],
+            },
+            {
+                "name": "Write the extra vars",
+                "ansible.builtin.copy": {
+                    "dest": str(rendered),
+                    "content": "{{ activation_extra_vars }}",
+                },
+            },
+        ],
+    }
+    playbook = tmp_path / "aap" / "render.yml"
+    playbook.write_text(yaml.safe_dump([play], sort_keys=False))
+    env = dict(os.environ)
+    env.pop("ANSIBLE_CONFIG", None)
+    env.update(
+        {
+            "ANSIBLE_LOCALHOST_WARNING": "False",
+            "ANSIBLE_NOCOLOR": "1",
+            "ANSIBLE_FORCE_COLOR": "0",
+            "PYTHONWARNINGS": "ignore",
+        }
+    )
+    proc = subprocess.run(
+        [ANSIBLE_PLAYBOOK, "-i", "localhost,", str(playbook)],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    example = yaml.safe_load((ROOT / "vars" / "example.yml").read_text())
+    got = yaml.safe_load(rendered.read_text())
+    assert got == audit.expected_extra_vars(example, site, "FlashArray", seeded)
+    assert not set(got) & set(audit.STANDALONE_ONLY)
+    assert ("orchestrator_url" in got) is (not seeded)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass

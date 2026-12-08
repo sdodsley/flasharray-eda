@@ -373,9 +373,24 @@
     # its credentials inject: purefa_arrays comes from the fleet credential
     # and orchestrator_url from the orchestrator credential when that is
     # attached (the controller refuses a key that both the extra vars and a
-    # credential define). aap_organization is added for the run_job_template
+    # credential define). The keys only a standalone rulebook reads are left
+    # out as well: the platform rulebooks have no tick or webhook ruleset,
+    # so no activation reads them and a variable added for such a ruleset
+    # changes no activation (tools/activation_audit.py carries the same list
+    # as STANDALONE_ONLY). aap_organization is added for the run_job_template
     # actions. The vars file holds no secrets, so the fact is logged.
     - name: Credentials and extra vars every activation carries
+      vars:
+        standalone_only_keys:
+          - webhook_port
+          - digest_interval_s
+          - digest_window_minutes
+          - digest_paragraph
+          - explain_alerts
+          - explain_interval_s
+          - dr_drill_interval_s
+          - dr_drills
+          - approval_port
       ansible.builtin.set_fact:
         activation_credentials: "{{ [fleet_credential_name, platform_credential_name] + ([orchestrator_credential_name] if orchestrator_seeded | bool else []) }}"
         activation_site_vars: >-
@@ -384,7 +399,7 @@
         activation_extra_vars: >-
           {{ (lookup('file', playbook_dir ~ '/../vars/example.yml') | from_yaml)
              | combine(lookup('file', aap_eda_vars_file) | from_yaml) | dict2items
-             | rejectattr('key', 'in', ['purefa_arrays', 'config_arrays'] + (['orchestrator_url'] if orchestrator_seeded | bool else []))
+             | rejectattr('key', 'in', ['purefa_arrays', 'config_arrays'] + standalone_only_keys + (['orchestrator_url'] if orchestrator_seeded | bool else []))
              | items2dict | combine({'aap_organization': aap_organization})
              | to_nice_yaml(indent=2, width=1000) }}
 

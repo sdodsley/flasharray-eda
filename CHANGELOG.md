@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The seed leaves the variables only a standalone rulebook reads out of
+  an activation's extra vars, and `tools/activation_audit.py` does not
+  report an activation that carries one. A release that adds such a
+  variable to `vars/example.yml` no longer fails the nightly
+  `FlashArray - definitions check` or needs the activations recreated.
+
 ## 0.6.0 (2026-12-07)
 
 A model's words beside the playbooks' facts, and a digest that counts
