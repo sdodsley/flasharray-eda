@@ -203,7 +203,14 @@ The native exporter the Prometheus rules are written for, as served on
   API token as `Authorization: Bearer <token>`; `/metrics` serves everything,
   `/metrics/array`, `/metrics/volumes`, `/metrics/hosts`, `/metrics/pods` and
   `/metrics/directories` a subset. A full scrape is about 3,800 series per
-  array and completes in under a second.
+  array and completes in under a second on an array without managed
+  directories.
+- `/metrics/directories` is slow. With 25 managed directories it takes 12
+  to 14 seconds for 435 series and the whole of `/metrics` 15, while every
+  other part answers in under a second. Prometheus's default scrape
+  timeout is 10 seconds, so every scrape of such an array fails until the
+  job has a longer `scrape_timeout` or scrapes the parts without the
+  directories.
 - Only `purefa_info` carries `array_name`; the scrape job sets `array_name`
   as a target label so that every series and every alert carries it.
 - Status is a label with value 1

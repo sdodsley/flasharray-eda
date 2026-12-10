@@ -249,6 +249,13 @@ threshold to one percent (the shipped rules stay at 85):
   and the scrape rule launches **FlashArray - notify** (critical, the
   instance and the array in the text); restoring the target resolves the
   alert and the resolved notification follows (info).
+- FlashArrayScrapeFailed also fired unprompted (2026-12-10). One array
+  carries 25 managed directories: `/metrics/directories` took 12 to 14
+  seconds and the whole endpoint 15, against the default 10-second scrape
+  timeout, so every scrape of it failed and the rule launched
+  **FlashArray - notify** (critical). With `scrape_timeout: 30s` on the
+  job the target came back up, the alert resolved and the resolved
+  notification followed.
 
 The same chain also ran into `alertmanager.yml` as a standalone container
 from the decision-environment image.

@@ -3,12 +3,19 @@
 # exporter (Purity//FA 6.7+). One job per array because each array has its
 # own API token; the token sits in a file the Prometheus user can read.
 # `namespace=purefa` is required by every endpoint; `/metrics` returns all
-# families (a few thousand series on a busy array, well under a second),
-# `/metrics/array` only the array-level ones. The job's `array_name` target
+# families (a few thousand series on a busy array), `/metrics/array` only
+# the array-level ones. An array without managed directories answers well
+# under a second. The directories part is slow: 25 managed directories take
+# over twelve seconds, past Prometheus's default scrape timeout of ten,
+# which fails every scrape of that array; hence scrape_timeout below. A
+# job per part (`/metrics/array`, `/metrics/volumes`, `/metrics/hosts`,
+# `/metrics/pods`) without the directories is the other way out, and the
+# rules read none of the directory families. The job's `array_name` target
 # label is what flasharray.rules.yml and the alertmanager rulebook read,
 # because only purefa_info carries the name natively.
 global:
   scrape_interval: 60s
+  scrape_timeout: 30s
   evaluation_interval: 60s
 
 rule_files:

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `prometheus/prometheus.example.yml` sets `scrape_timeout: 30s`. On an
+  array with managed directories the exporter's directories part takes
+  over ten seconds, and Prometheus's default timeout failed every scrape
+  of it. The `FlashArrayScrapeFailed` summary names a slow scrape among
+  its causes.
+
 ## 0.6.1 (2026-12-08)
 
 Standalone-only variables stay out of the platform activations. Nine

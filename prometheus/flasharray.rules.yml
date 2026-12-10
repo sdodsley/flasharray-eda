@@ -127,4 +127,4 @@ groups:
         for: 5m
         labels: {severity: critical, domain: health}
         annotations:
-          summary: "no metrics from {{ $labels.array_name }} ({{ $labels.instance }}) for 5 minutes: dead array, dead network or a revoked token"
+          summary: "no metrics from {{ $labels.array_name }} ({{ $labels.instance }}) for 5 minutes: dead array, dead network, a revoked token or a scrape slower than its timeout"
