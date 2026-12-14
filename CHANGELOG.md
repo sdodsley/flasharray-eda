@@ -7,6 +7,12 @@
   over ten seconds, and Prometheus's default timeout failed every scrape
   of it. The `FlashArrayScrapeFailed` summary names a slow scrape among
   its causes.
+- `tools/activation_audit.py --recreate --all` recreates every
+  activation, drifted or not. A rotated array token needs it: the EDA
+  controller copies a credential's values into an activation when the
+  activation is created, so after the seed has stored the new token
+  (`aap_update_secrets`) an activation presents the old one until it is
+  recreated. `aap/README.md` describes the two steps.
 
 ## 0.6.1 (2026-12-08)
 

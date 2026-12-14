@@ -8,6 +8,7 @@ drifted ones.
     export AAP_TOKEN=...
     python tools/activation_audit.py --url https://aap.example.com --vars vars/local-site.yml
     python tools/activation_audit.py --url ... --vars ... --recreate
+    python tools/activation_audit.py --url ... --vars ... --recreate --all
 
 In a platform job the built-in "Red Hat Ansible Automation Platform"
 credential type injects the token as AAP_TOKEN, the gateway as AAP_HOSTNAME
@@ -35,7 +36,13 @@ deleted and created again with those vars and the same project, rulebook,
 decision environment, credentials, policies and enabled flag; a
 placeholder-only, disabled or stopped activation is reported, not recreated,
 and nothing is recreated while the expected vars themselves carry a
-placeholder. Every delete and create is printed as it happens, old id and
+placeholder. With --recreate --all every activation is recreated, whether
+its vars differ or not, which is what a rotated credential needs: the EDA
+controller copies a credential's values into an activation when the
+activation is created, so after aap/seed.yml has stored a new token
+(aap_update_secrets) an activation presents the old one, across restarts
+too, until it is created again. Every delete and create is printed as it
+happens, old id and
 new id, because the Rule Audit rows stay under the old id. The token comes
 from the environment only and is never printed. Python 3.9+, standard
 library plus PyYAML.
@@ -554,6 +561,13 @@ def main(argv=None):
         help="delete and recreate every activation whose vars differ from the expected ones",
     )
     parser.add_argument(
+        "--all",
+        action="store_true",
+        help="with --recreate, recreate every activation, drifted or not: an "
+        "activation keeps the credential values it was created with, so a "
+        "rotated token reaches it only when it is created again",
+    )
+    parser.add_argument(
         "--enable",
         action="store_true",
         help="with --recreate, create the new activation enabled whatever flag the "
@@ -576,6 +590,8 @@ def main(argv=None):
     )
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     args = parser.parse_args(argv)
+    if args.all and not args.recreate:
+        parser.error("--all needs --recreate")
 
     token = os.environ.get(ENV_TOKEN, "")
     if not token:
@@ -638,7 +654,7 @@ def main(argv=None):
                 "problems": problems,
                 "drift": has_drift(detail, expected),
             }
-            if entry["drift"] and args.recreate:
+            if (entry["drift"] or args.all) and args.recreate:
                 stuck = placeholders(expected, args.allow)
                 if stuck:
                     entry["problems"].append(
@@ -700,7 +716,11 @@ def main(argv=None):
     print(
         f"activation_audit: {len(report)} activation(s), {wrong} wrong"
         + (f", {len(absent)} not created" if absent else "")
-        + (", drifted ones recreated" if args.recreate else ""),
+        + (
+            (", all recreated" if args.all else ", drifted ones recreated")
+            if args.recreate
+            else ""
+        ),
         file=sys.stderr,
     )
     return 1 if wrong else 0

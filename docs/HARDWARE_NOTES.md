@@ -350,6 +350,11 @@ operate the deployment.
 - The controller hands `extra_var` back re-serialised with sorted keys and
   without the credential-injected vars, so compare parsed vars, never the
   text.
+- The EDA controller copies a credential's injected values into an
+  activation when the activation is created or updated, and starts every
+  instance from that copy. Updating the credential changes no activation,
+  and neither does a restart: after a token rotation an activation
+  presents the old token until it is recreated.
 - A delete can lose its answer the same way, and its retry is refused
   with 404 or 409; judge a delete by the id leaving the list. The
   activations list answers the same occasional 5xx; retry it like a 502.

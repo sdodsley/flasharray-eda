@@ -58,7 +58,9 @@ aap_arrays:
 # one array's baseline; the prompt for a limit picks another).
 aap_default_array: "{{ aap_arrays[0].name }}"
 # Re-send the secrets on every run (needed after a token rotation; otherwise
-# every run reports the credentials as changed).
+# every run reports the credentials as changed). After a rotation the
+# activations are recreated as well (tools/activation_audit.py --recreate
+# --all): an activation keeps the credential values it was created with.
 aap_update_secrets: false
 
 # --- orchestrator service account ------------------------------------------

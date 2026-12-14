@@ -698,6 +698,81 @@ def test_recreate_touches_only_the_drifted_and_keeps_the_enabled_flag(
     assert "3 activation(s), 1 wrong" in out.err
 
 
+def test_recreate_all_recreates_what_has_not_drifted(
+    audit, store, files, capsys, monkeypatch
+):
+    good = audit.expected_extra_vars(EXAMPLE, SITE, "FlashArray", False)
+    store.activations = [
+        _activation(
+            7, "FlashArray rulebook - alerts", good, credentials=[(5, "fleet")]
+        ),
+        _activation(8, "FlashArray rulebook - capacity", good, enabled=False),
+    ]
+    monkeypatch.setenv("AAP_TOKEN", "tok")
+    monkeypatch.setattr(audit.time, "sleep", lambda s: None)
+    # nothing drifted, so --recreate alone deletes nothing
+    audit.main(["--url", store.url, *files, "--recreate"])
+    out = capsys.readouterr()
+    assert [c for c in store.calls if c[0] == "DELETE"] == []
+    assert "drifted ones recreated" in out.err
+    # a rotated credential reaches an activation only when it is created again
+    audit.main(["--url", store.url, *files, "--recreate", "--all"])
+    out = capsys.readouterr()
+    assert [c for c in store.calls if c[0] == "DELETE"] == [
+        ("DELETE", "/api/eda/v1/activations/7/"),
+        ("DELETE", "/api/eda/v1/activations/8/"),
+    ]
+    assert [c["name"] for c in store.created] == [
+        "FlashArray rulebook - alerts",
+        "FlashArray rulebook - capacity",
+    ]
+    assert store.created[0]["eda_credentials"] == [5]
+    assert store.created[0]["is_enabled"] is True
+    assert store.created[1]["is_enabled"] is False  # the site's choice survives
+    for created in store.created:
+        assert yaml.safe_load(created["extra_var"]) == good
+    assert "all recreated" in out.err
+
+
+def test_recreate_all_keeps_the_placeholder_guard(
+    audit, store, tmp_path, capsys, monkeypatch
+):
+    broken_site = dict(SITE, baseline_dns_domain="example.com")
+    example = tmp_path / "example.yml"
+    site = tmp_path / "site.yml"
+    example.write_text(yaml.safe_dump(EXAMPLE))
+    site.write_text(yaml.safe_dump(broken_site))
+    expected = audit.expected_extra_vars(EXAMPLE, broken_site, "FlashArray", False)
+    store.activations = [_activation(7, "FlashArray rulebook - alerts", expected)]
+    monkeypatch.setenv("AAP_TOKEN", "tok")
+    monkeypatch.setattr(audit.time, "sleep", lambda s: None)
+    code = audit.main(
+        [
+            "--url",
+            store.url,
+            "--example",
+            str(example),
+            "--vars",
+            str(site),
+            "--recreate",
+            "--all",
+        ]
+    )
+    capsys.readouterr()
+    assert code == 1
+    assert [c for c in store.calls if c[0] == "DELETE"] == []
+    assert store.created == []
+
+
+def test_all_needs_recreate(audit, store, files, capsys, monkeypatch):
+    monkeypatch.setenv("AAP_TOKEN", "tok")
+    with pytest.raises(SystemExit) as stopped:
+        audit.main(["--url", store.url, *files, "--all"])
+    assert stopped.value.code == 2
+    assert "--all needs --recreate" in capsys.readouterr().err
+    assert store.calls == []
+
+
 def test_list_rides_out_a_long_gateway_outage(audit, store, files, capsys, monkeypatch):
     """The gateway answers 5xx and 403 for minutes while the platform is busy
     and sometimes drops the connection; a read is retried for two minutes

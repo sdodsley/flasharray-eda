@@ -133,9 +133,16 @@ whose `name` is the array the launch names (`target_array`,
 that reaches an array carries this credential, so one template, one
 workflow copy and one orchestrator definition serve every array: the
 launch variables say which array, the credential resolves it. The token
-list is stored encrypted in the platform's credential store, is visible to
-nobody, and is rotated by re-running the seed with
-`-e aap_update_secrets=true`.
+list is stored encrypted in the platform's credential store and is visible
+to nobody.
+
+A token is rotated in two steps. Re-run the seed with
+`-e aap_update_secrets=true`, which stores the new token in the controller
+and the EDA credentials. Then recreate the activations with
+`tools/activation_audit.py --recreate --all` ("Checking the activations").
+The EDA controller copies a credential's values into an activation when
+the activation is created, so until then every activation presents the
+old token, however often it restarts, and each poll of that array fails.
 
 `apply_baseline`, whose play spans every array, resolves each host's own
 entry and applies every host in the limit. Its template is seeded with a
@@ -445,7 +452,7 @@ seed would render from the site file:
 ```
 export AAP_TOKEN=...            # a platform token with EDA read (and write for --recreate)
 python tools/activation_audit.py --url https://<gateway> --vars vars/<site>.yml \
-    [--organization FlashArray] [--allow KEY]... [--recreate [--enable]] [--retry-minutes N] [--insecure] [--json]
+    [--organization FlashArray] [--allow KEY]... [--recreate [--all] [--enable]] [--retry-minutes N] [--insecure] [--json]
 ```
 
 It prints one line per activation: `ok`, or the keys whose values differ,
@@ -475,6 +482,11 @@ recreated, and nothing is recreated while the expected vars themselves
 carry a placeholder (fix the site file first). Each delete and create is
 printed as it happens, old id and new id, because the Rule Audit rows stay
 under the old id.
+
+`--recreate --all` recreates every activation, whether its vars differ or
+not. A rotated credential needs it, because an activation keeps the
+credential values it was created with ("How the array credentials reach
+the playbooks" has the two steps).
 
 The gateway's transient answers (5xx, 403, a dropped connection on a
 read) are retried for two minutes; `--retry-minutes` changes that, and the
@@ -512,7 +524,9 @@ does not change:
   reports changed.
 - Secrets cannot be read back from the platform: controller credentials
   are updated only with `-e aap_update_secrets=true`, and EDA credentials
-  report changed on every run.
+  report changed on every run. An activation keeps the credential values
+  it was created with: after a rotation, recreate the activations with
+  `tools/activation_audit.py --recreate --all`.
 - `ansible.eda.rulebook_activation` cannot modify an existing activation,
   which keeps the rulebook and the extra vars it was created with. To give
   one a changed rule or a new vars key, delete it in the UI or through the

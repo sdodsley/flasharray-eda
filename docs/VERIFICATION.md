@@ -561,6 +561,15 @@ which carry all nine keys, as clean. No activation was created without
 the nine keys on the platform; the ten had run the 0.6.0 rulebooks for a
 day without the three newest.
 
+A rotated array token (2026-12-14). One array's token was replaced. A
+seed run without `aap_update_secrets` changed the EDA credentials only;
+with it the controller credentials changed too. The ten activations,
+disabled and enabled one at a time, still presented the old token and
+every poll of that array failed (400 at the login). Recreated one at a
+time through the audit tool's own recreate step, they logged in: the
+array's session record shows the logins and its next audit records
+became notify jobs. `--recreate --all` itself is unit-tested only.
+
 The schedules (2026-11-13). The seed created the three schedules with the
 expected next runs (02:00 and 03:00 UTC the next day, Monday 08:00 UTC), the
 two templates with their credentials (the definitions check with the

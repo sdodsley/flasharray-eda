@@ -175,7 +175,8 @@ tools/platform_rulebooks.py            generates extensions/eda/rulebooks/platfo
 tools/activation_restart.py            after a host reboot, starts every enabled FlashArray activation that is not
                                        running; --reset restores their restart allowances (aap/README.md, "After a host reboot")
 tools/activation_audit.py              checks every FlashArray activation's extra vars against the vars files;
-                                       --recreate recreates the drifted ones (aap/README.md, "Checking the activations")
+                                       --recreate recreates the drifted ones, --recreate --all every one after a
+                                       credential rotation (aap/README.md, "Checking the activations")
 tools/llm_eval.py                      scores one or more models on the fixed cases under tests/fixtures/llm/
 slack/approval_bot.py                  Slack Socket Mode bot: approval cards with Approve/Reject buttons for the orchestrator
                                        and the controller (slack/README.md)
