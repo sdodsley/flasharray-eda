@@ -578,6 +578,24 @@ records. With the user added and the activations recreated, a drill
 launched by hand raised no notification, and the change-control
 activation logged its copy, destroy and eradicate as the automation's.
 
+The token's user read from the array (2026-12-17). `purefa_events` from
+the working tree, given an empty `automation_users`, replayed 36 hours
+of both arrays' audit logs. It read each token's user from its array
+once (two different users), and every record of the nightly drill on the
+array whose token had been rotated carried `by_automation` true. The
+lab's activations run an image built before this change, so the rules
+there still went by the list.
+
+A workflow kept unpublished (2026-12-17). The lab ran the nightly drill
+twice, from the controller's schedule and from the orchestrator's.
+`POST /api/v1/workflows/{id}/unpublish` as the service account answered
+200, the workflow's published version became null and its schedule left
+the orchestrator's Temporal schedule list. `tools/ao_sync.py --check`
+then called the definition drift and exited 1; with `--skip
+dr_drill_schedule.json` it printed `skipped` and exited 0, and the
+definitions check job, seeded with `aap_orchestrator_skip_definitions`,
+passed.
+
 The schedules (2026-11-13). The seed created the three schedules with the
 expected next runs (02:00 and 03:00 UTC the next day, Monday 08:00 UTC), the
 two templates with their credentials (the definitions check with the
