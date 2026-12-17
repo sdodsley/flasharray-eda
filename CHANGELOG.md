@@ -12,7 +12,8 @@
   controller copies a credential's values into an activation when the
   activation is created, so after the seed has stored the new token
   (`aap_update_secrets`) an activation presents the old one until it is
-  recreated. `aap/README.md` describes the two steps.
+  recreated. `aap/README.md` describes the two steps, and says to add a
+  new token's user to `automation_users`.
 
 ## 0.6.1 (2026-12-08)
 

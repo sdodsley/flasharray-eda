@@ -557,9 +557,10 @@ failed after 0.6.0 added three variables to `vars/example.yml`: the ten
 activations, created before it, lacked them. `--recreate` rebuilt the ten
 and the check, launched by hand, passed. With the standalone-only list in
 the seed and the audit, a read-only run reported the same ten activations,
-which carry all nine keys, as clean. No activation was created without
-the nine keys on the platform; the ten had run the 0.6.0 rulebooks for a
-day without the three newest.
+which carry all nine keys, as clean. The ten had run the 0.6.0 rulebooks
+for a day without the three newest. Recreated later (2026-12-17) by
+`--recreate` after a site variable changed, all ten run without any of
+the nine keys and the definitions check passes.
 
 A rotated array token (2026-12-14). One array's token was replaced. A
 seed run without `aap_update_secrets` changed the EDA credentials only;
@@ -569,6 +570,13 @@ every poll of that array failed (400 at the login). Recreated one at a
 time through the audit tool's own recreate step, they logged in: the
 array's session record shows the logins and its next audit records
 became notify jobs. `--recreate --all` itself is unit-tested only.
+The new token belonged to another user, who was not in
+`automation_users`: the nightly drill's volume destroy and eradicate were
+reported as a person's destructive commands (two warnings a night, held
+into the digest when they met a burst) and its three audit lines as info
+records. With the user added and the activations recreated, a drill
+launched by hand raised no notification, and the change-control
+activation logged its copy, destroy and eradicate as the automation's.
 
 The schedules (2026-11-13). The seed created the three schedules with the
 expected next runs (02:00 and 03:00 UTC the next day, Monday 08:00 UTC), the

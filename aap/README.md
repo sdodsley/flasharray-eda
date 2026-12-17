@@ -143,6 +143,10 @@ and the EDA credentials. Then recreate the activations with
 The EDA controller copies a credential's values into an activation when
 the activation is created, so until then every activation presents the
 old token, however often it restarts, and each poll of that array fails.
+When the new token belongs to another user, add that user to
+`automation_users` in the site file before the seed run. The rules know
+the automation's own actions by that list, and without the user every
+volume the drill destroys is reported as a person's destructive command.
 
 `apply_baseline`, whose play spans every array, resolves each host's own
 entry and applies every host in the limit. Its template is seeded with a
