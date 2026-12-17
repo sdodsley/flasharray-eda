@@ -285,6 +285,11 @@ The native exporter the Prometheus rules are written for, as served on
   logged and not acted on. Running the automation as a dedicated service
   account is not optional. [SECURITY.md](../SECURITY.md) states the
   two-credential policy.
+- `/admins/api-tokens?expose_api_token=true` shows one token in clear,
+  the caller's own; every other user's reads `****` or is absent.
+  `purefa_events` finds the user of its token that way and counts that
+  user's audit records as the automation's. The body of `POST /login`
+  names the user too, but the SDK does not hand it on.
 
 ## ansible-rulebook 1.3.2
 

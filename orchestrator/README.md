@@ -31,7 +31,7 @@ for and the status of its API.
 | `dr_failover_test.json` | `manual_trigger` with an input form (target_array, pod) | A DR failover test on an ActiveDR replica link. Notify, then approval "promote" (24 hours): **FlashArray - DR promote** promotes the replica-link target pod on `target_array` and a notify carries the promotion artifacts. Then approval "revert" (24 hours; its prompt says the writes made during the test are discarded): **FlashArray - DR demote** eradicates the undo-demote pod an earlier demotion left, so a test can be repeated inside the eradication delay, and demotes the pod again; a notify reports the revert. Each rejection has its own notify; a rejected revert leaves the pod promoted and says so. |
 | `dr_failover_failback.json` | `manual_trigger` with an input form (source_array, source_pod, target_array, target_pod) | A planned ActiveDR switchover behind two approvals. Notify, then approval "failover" (24 hours): **FlashArray - DR switchover** eradicates the undo-demote pod an earlier demotion of the source pod left, demotes the source pod with quiesce and promotes the target pod once the link reports the copy complete, so the link reverses and the target serves production. A notify carries both pods' states and the link's new direction. Then approval "failback" (24 hours): the same template with the sides swapped, and a notify. A rejected failover changes nothing; a rejected failback says at critical severity that production stays on the target. Around each switchover node, one **FlashArray - Alertmanager silence** node silences the `FlashArrayReplicaLink.*` rules for both arrays and a second expires the silence after the notify (a recorded no-op without `aap_alertmanager_url`). The switchover playbook itself tags the source pod `eda/planned_work`; the plugin reads the tag as planned work on both sides of the link, and the replication rulebook logs the link's changes instead of paging. |
 | `replication_overdue_approval.json` | `eda_trigger` on webhook path `fa_replication` | A `purefa_pg_replication` event forwarded by the replication rulebook (a protection group overdue or stuck, with `orchestrator_enabled` on): **FlashArray - notify** announces it, an approval node waits up to one hour, and an approval runs **FlashArray - replicate now** (an immediate snapshot of the group replicated to its targets; the schedule is untouched), then a notify with the job URL. A rejection notifies and sends nothing. |
-| `dr_drill_schedule.json` | `scheduled_trigger`, cron `0 2 * * *` (UTC), missed runs skipped | Every night **FlashArray - DR drill** copies a volume out of the latest completed replicated snapshot on each drill target, verifies and destroys it; a condition on `failed_count` sends a critical **FlashArray - notify** when any drill failed and a one-line summary otherwise. Publishing the definition creates the schedule. Without the orchestrator, the seed's controller schedule `FlashArray - DR drill (nightly)` runs the same drill ([aap/README.md](../aap/README.md), "Schedules"); a site keeps one of the two. |
+| `dr_drill_schedule.json` | `scheduled_trigger`, cron `0 2 * * *` (UTC), missed runs skipped | Every night **FlashArray - DR drill** copies a volume out of the latest completed replicated snapshot on each drill target, verifies and destroys it; a condition on `failed_count` sends a critical **FlashArray - notify** when any drill failed and a one-line summary otherwise. Publishing the definition creates the schedule. Without the orchestrator, the seed's controller schedule `FlashArray - DR drill (nightly)` runs the same drill ([aap/README.md](../aap/README.md), "Schedules"); a site keeps one of the two, and that section says how. |
 
 Approval nodes always have two distinct successors: `approved` and
 `rejected` never share a node (the linter enforces it), because a shared
@@ -236,7 +236,7 @@ export AO_CLIENT_ID=nx_sa_... AO_CLIENT_SECRET=...
 python tools/ao_sync.py --url https://orchestrator.example.com \
     --aap-credential "AAP controller" --aap-integration aap-example \
     --service-account eda-bridge [--project default] [--dry-run | --check] [--insecure] \
-    [--only FILE]... [orchestrator/*.json]
+    [--only FILE]... [--skip FILE]... [orchestrator/*.json]
 ```
 
 It authenticates as the service account in `AO_CLIENT_ID` and
@@ -289,10 +289,15 @@ The options:
   the live orchestrator has drifted from the files;
 - `--only FILE`, with every file still on the command line, writes one
   definition without making the others extras;
+- `--skip FILE` (repeatable) leaves a definition alone: it is neither
+  compared nor written, its line reads `skipped`, and its workflow is
+  not an extra. It is for a workflow the site keeps unpublished, such as
+  the nightly drill where the controller's schedule runs it;
 - `--insecure` skips TLS certificate verification.
 
 Publishing a scheduled trigger is what creates its schedule; unpublishing
-deletes it. `GET /api/v1/workflows/{id}/versions/{version}/export` and the
+(`POST /api/v1/workflows/{id}/unpublish`) deletes it.
+`GET /api/v1/workflows/{id}/versions/{version}/export` and the
 UI's export button return the same JSON this directory holds, so a change
 made on the canvas can be exported and committed here.
 

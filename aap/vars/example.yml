@@ -134,7 +134,9 @@ aap_rebuild_workflow_nodes: false
 # number of minutes. A disabled schedule is created but
 # never fires. The platform's DR drill is this schedule (the platform
 # replication rulebook has no tick ruleset); a site whose orchestrator has
-# dr_drill_schedule.json published drills from there and disables this one.
+# dr_drill_schedule.json published drills from there and disables this one,
+# or keeps this one, unpublishes that workflow and names its file in
+# aap_orchestrator_skip_definitions.
 aap_schedule_timezone: UTC
 aap_dr_drill_schedule:
   enabled: true
@@ -184,11 +186,14 @@ aap_self_check_alert_watchers: []
 # (orchestrator/README.md, "Importing"); the orchestrator half of the check
 # is skipped when the orchestrator credential is not seeded, and the seed
 # refuses empty names when it is seeded and the schedule is enabled.
+# aap_orchestrator_skip_definitions lists the definition files the site
+# keeps unpublished in the orchestrator; the check leaves them out.
 aap_platform_token_env: AAP_TOKEN
 aap_orchestrator_project: default
 aap_orchestrator_aap_credential: ""
 aap_orchestrator_aap_integration: ""
 aap_orchestrator_service_account: ""
+aap_orchestrator_skip_definitions: []
 
 # --- Event-Driven Ansible controller ---------------------------------------
 aap_eda_project_name: FlashArray EDA

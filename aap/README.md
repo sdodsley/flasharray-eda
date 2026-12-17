@@ -143,10 +143,13 @@ and the EDA credentials. Then recreate the activations with
 The EDA controller copies a credential's values into an activation when
 the activation is created, so until then every activation presents the
 old token, however often it restarts, and each poll of that array fails.
-When the new token belongs to another user, add that user to
-`automation_users` in the site file before the seed run. The rules know
-the automation's own actions by that list, and without the user every
-volume the drill destroys is reported as a person's destructive command.
+When the new token belongs to another user, the REST event source
+follows by itself: it reads the user of the token it presents from each
+array and counts that user's audit records as the automation's, beside
+the users in `automation_users`. Add the user to the list as well,
+before the seed run. The syslog source holds no token and goes by the
+list alone, so without the user it records each of the playbooks'
+commands as a person's.
 
 `apply_baseline`, whose play spans every array, resolves each host's own
 entry and applies every host in the limit. Its template is seeded with a
@@ -288,7 +291,14 @@ channel with its link into the platform.
   the same drill from the orchestrator with a notify on failure; a site
   with both keeps one and disables the other. Two drills at the same hour
   are harmless (the second finds the first's copy in flight and skips) but
-  pointless.
+  pointless. To keep this schedule, unpublish the orchestrator's workflow
+  (its page in the orchestrator, or `POST
+  /api/v1/workflows/{id}/unpublish`), which deletes the orchestrator's
+  schedule, and list `dr_drill_schedule.json` in
+  `aap_orchestrator_skip_definitions`, so the definitions check does not
+  call the unpublished workflow drift. A later `tools/ao_sync.py` run
+  takes `--skip dr_drill_schedule.json` so it is not published again. To
+  keep the orchestrator's, set `aap_dr_drill_schedule.enabled: false`.
 - **`FlashArray - self check (weekly)`** runs `playbooks/self_check.yml`
   on every array of the inventory. Each array tests its own notification
   paths: a test e-mail to its alert watchers (`/alert-watchers/test`;

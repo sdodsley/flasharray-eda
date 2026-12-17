@@ -209,6 +209,7 @@
           orchestrator_aap_credential: "{{ aap_orchestrator_aap_credential }}"
           orchestrator_aap_integration: "{{ aap_orchestrator_aap_integration }}"
           orchestrator_service_account: "{{ aap_orchestrator_service_account }}"
+          orchestrator_skip_definitions: "{{ aap_orchestrator_skip_definitions | default([]) }}"
     # Timed work the platform runs on its own. iCal rules from the vars:
     # HH:MM in aap_schedule_timezone, daily or on one weekday, or every n
     # minutes for the digest; the DTSTART date only anchors the rule. The

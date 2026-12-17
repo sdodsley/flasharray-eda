@@ -64,6 +64,7 @@ class FakeClient:
         kmip=None,
         kmip_tests=None,
         watchers=None,
+        admin_tokens=None,
     ):
         self.alerts = alerts or []
         self.audits = audits or []
@@ -85,6 +86,8 @@ class FakeClient:
         self.kmip = kmip or []  # /kmip rows
         self.kmip_tests = kmip_tests or {}  # server -> test rows, or a FakeError
         self.watchers = watchers or []  # /alert-watchers rows
+        # /admins/api-tokens rows, or a FakeError
+        self.admin_tokens = admin_tokens or []
         self.calls = []
 
     # --- alerts / audits -------------------------------------------------
@@ -104,6 +107,12 @@ class FakeClient:
 
     def get_maintenance_windows(self):
         return FakeResponse([])
+
+    def get_admins_api_tokens(self, **kw):
+        self.calls.append(("get_admins_api_tokens", kw))
+        if isinstance(self.admin_tokens, FakeError):
+            return self.admin_tokens
+        return FakeResponse(self.admin_tokens)
 
     # --- replication -----------------------------------------------------
     def get_array_connections_path(self, **kw):
@@ -579,6 +588,91 @@ def test_automation_users_accepts_a_comma_separated_string(events):
     client.audits.append(audit("2", 2, user="svc-eda"))
     out = events.poll_audits(arr, state, {"automation_users": "ops, svc-eda"})
     assert out[0]["purefa_audit"]["by_automation"] is True
+
+
+class TokenArray(FakeArray):
+    """A handle that knows its own token, as the plugin's Array does."""
+
+    def owns(self, token):
+        return token == "the-token"
+
+
+def _token_asks(client):
+    return [kw for name, kw in client.calls if name == "get_admins_api_tokens"]
+
+
+def test_the_token_user_counts_as_automation(events, caplog):
+    """The array shows one token in clear, the caller's own: its user is
+    the automation whether or not automation_users names it."""
+    client = FakeClient(
+        audits=[audit("1", 1)],
+        admin_tokens=[
+            {"name": "pureuser", "api_token": {"token": "****"}},
+            {"name": "no-token", "api_token": None},
+            {"name": "svc-new", "api_token": {"token": "the-token"}},
+        ],
+    )
+    arr = TokenArray(client)
+    state = {}
+    with caplog.at_level("INFO"):
+        events.poll_audits(arr, state, {})
+        client.audits.append(audit("2", 2, user="svc-new"))
+        client.audits.append(audit("3", 3, user="pureuser"))
+        client.audits.append(audit("4", 4, user="svc-eda"))
+        out = events.poll_audits(arr, state, {"automation_users": ["svc-eda"]})
+    flags = {e["purefa_audit"]["user"]: e["purefa_audit"]["by_automation"] for e in out}
+    assert flags == {"svc-new": True, "pureuser": False, "svc-eda": True}
+    # read once with the caller's own token exposed, then remembered
+    assert _token_asks(client) == [{"expose_api_token": True}]
+    assert "the API token belongs to svc-new" in caplog.text
+    assert "the-token" not in caplog.text
+
+
+def test_an_unknown_token_user_leaves_automation_users_in_charge(
+    events, caplog, monkeypatch
+):
+    client = FakeClient(audits=[audit("1", 1)], admin_tokens=FakeError("denied"))
+    arr = TokenArray(client)
+    state = {}
+    events.poll_audits(arr, state, {})
+    client.audits.append(audit("2", 2, user="svc-new"))
+    client.audits.append(audit("3", 3, user="svc-eda"))
+    out = events.poll_audits(arr, state, {"automation_users": ["svc-eda"]})
+    assert [e["purefa_audit"]["by_automation"] for e in out] == [False, True]
+    # one read inside the retry interval and one warning, naming no token
+    assert len(_token_asks(client)) == 1
+    warnings = [r for r in caplog.records if "user of the API token" in r.message]
+    assert len(warnings) == 1
+    assert "the-token" not in caplog.text
+    # after the interval the read is repeated, and an answer is kept
+    monkeypatch.setattr(events, "TOKEN_USER_RETRY_S", 0)
+    client.admin_tokens = [{"name": "svc-new", "api_token": {"token": "the-token"}}]
+    client.audits.append(audit("4", 4, user="svc-new"))
+    out = events.poll_audits(arr, state, {})
+    assert out[0]["purefa_audit"]["by_automation"] is True
+    events.poll_audits(arr, state, {})
+    assert len(_token_asks(client)) == 2
+
+
+def test_a_token_no_listed_user_holds_is_not_guessed(events):
+    client = FakeClient(
+        audits=[audit("1", 1)],
+        admin_tokens=[{"name": "pureuser", "api_token": {"token": "****"}}],
+    )
+    arr = TokenArray(client)
+    state = {}
+    events.poll_audits(arr, state, {})
+    client.audits.append(audit("2", 2, user="pureuser"))
+    out = events.poll_audits(arr, state, {})
+    assert out[0]["purefa_audit"]["by_automation"] is False
+
+
+def test_the_array_handle_compares_its_token_without_handing_it_out(events):
+    arr = events.Array({"name": "a", "fa_url": "https://a", "api_token": "tok"}, False)
+    assert arr.owns("tok") is True
+    assert arr.owns("other") is False
+    assert arr.owns(None) is False
+    assert arr.owns("") is False
 
 
 def test_audits_lookback_replays_history(events):

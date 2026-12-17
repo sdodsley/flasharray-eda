@@ -29,6 +29,9 @@
     orchestrator_aap_credential: ""
     orchestrator_aap_integration: ""
     orchestrator_service_account: ""
+    # definition files the site keeps unpublished (ao_sync --skip): not
+    # compared, so an unpublished workflow of theirs is no drift
+    orchestrator_skip_definitions: []
     expected_activation_vars: {}
     activation_organization: FlashArray
     tools_dir: "{{ playbook_dir }}/../tools"
@@ -68,6 +71,7 @@
              + (['--aap-integration', orchestrator_aap_integration] if orchestrator_aap_integration | length > 0 else [])
              + (['--service-account', orchestrator_service_account] if orchestrator_service_account | length > 0 else [])
              + ([] if orchestrator_tls_verify | bool else ['--insecure'])
+             + (orchestrator_skip_definitions | map('regex_replace', '^', '--skip=') | list)
              + [definitions_glob] }}
       register: sync_check
       changed_when: false

@@ -34,7 +34,9 @@ arrays            optional mapping array name or syslog hostname -> inventory
                   inject it as one variable; it is decoded before validation
                   and never echoed into an error or a log.
 automation_users  list or comma-separated string of user names counted as
-                  automation (default: empty)
+                  automation (default: empty). This plugin holds no API
+                  token, so unlike purefa_events it cannot add the token's
+                  user itself: name that user here.
 system_users      list or comma-separated string of the array's own service
                   accounts (default pure_datainsights); their audit lines
                   count as automation, as do command records whose auth

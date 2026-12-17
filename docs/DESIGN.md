@@ -389,8 +389,8 @@ Each remediation passes the gates its event allows; the table in
   read per array. Alert, audit, hardware, host-connectivity, replication
   and protection events carry it. Config and telemetry events do not, so
   the NTP and DNS reapply and the QoS cap run inside a window.
-- `automation_users`, so the audit-driven rules never react to the
-  automation's own changes.
+- `automation_users` and the user of the source's own API token, so the
+  audit-driven rules never react to the automation's own changes.
 - Per-site switches `qos_auto_cap`, `activecluster_auto_prefer` and
   `replication_auto_replicate_now` that fall back to notify, and
   `orchestrator_enabled` that moves a decision into the orchestrator. The

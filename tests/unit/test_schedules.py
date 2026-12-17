@@ -248,6 +248,10 @@ def test_definitions_check_carries_the_seeds_rendering_and_writes_nothing():
         "orchestrator_service_account",
     ):
         assert extra[key] == "{{ aap_" + key + " }}", key
+    # a site file written before the key existed still seeds
+    assert extra["orchestrator_skip_definitions"] == (
+        "{{ aap_orchestrator_skip_definitions | default([]) }}"
+    )
     assert "platform_token_credential_name" in template["credentials"]
     assert "orchestrator_credential_name" in template["credentials"]
     # the rendering exists before the templates are created
@@ -283,6 +287,7 @@ def test_definitions_check_carries_the_seeds_rendering_and_writes_nothing():
         "orchestrator_aap_credential",
         "orchestrator_aap_integration",
         "orchestrator_service_account",
+        "orchestrator_skip_definitions",
         "expected_activation_vars",
         "activation_organization",
     }
@@ -297,6 +302,8 @@ def test_definitions_check_carries_the_seeds_rendering_and_writes_nothing():
     sync, audit = commands
     assert "ao_sync.py" in sync["ansible.builtin.command"]["argv"]
     assert "'--check'" in sync["ansible.builtin.command"]["argv"]
+    assert "'--skip='" in sync["ansible.builtin.command"]["argv"]
+    assert doc["vars"]["orchestrator_skip_definitions"] == []
     assert "--dry-run" not in sync["ansible.builtin.command"]["argv"]
     assert "activation_audit.py" in audit["ansible.builtin.command"]["argv"]
     assert "'--json'" in audit["ansible.builtin.command"]["argv"]
@@ -338,8 +345,10 @@ def test_seed_variables_for_the_schedules_are_documented():
         "aap_orchestrator_aap_credential",
         "aap_orchestrator_aap_integration",
         "aap_orchestrator_service_account",
+        "aap_orchestrator_skip_definitions",
     ):
         assert key in example, key
+    assert example["aap_orchestrator_skip_definitions"] == []
     assert example["aap_platform_token_env"] == "AAP_TOKEN"
     assert set(example["aap_self_check_tests"]) <= {
         "alert_watchers",

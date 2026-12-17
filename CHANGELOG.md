@@ -12,8 +12,17 @@
   controller copies a credential's values into an activation when the
   activation is created, so after the seed has stored the new token
   (`aap_update_secrets`) an activation presents the old one until it is
-  recreated. `aap/README.md` describes the two steps, and says to add a
-  new token's user to `automation_users`.
+  recreated. `aap/README.md` describes the two steps.
+- `purefa_events` counts the user of its own API token as the
+  automation, read from each array, beside `automation_users`. A token
+  rotated to another user no longer turns the playbooks' own commands
+  into a person's. The syslog source holds no token and still goes by
+  the list.
+- `tools/ao_sync.py --skip FILE` leaves a definition alone, and
+  `aap_orchestrator_skip_definitions` hands the nightly definitions
+  check the same list. A site that drills from the controller's schedule
+  can unpublish the orchestrator's drill workflow without the check
+  calling it drift.
 
 ## 0.6.1 (2026-12-08)
 

@@ -45,7 +45,10 @@ request_timeout   seconds to wait for each REST response (default 30; the
                   take arrays x (10 + request_timeout) seconds at worst.
 automation_users  list or comma-separated string of user names whose audit
                   records count as automation (default: empty). Audit events
-                  carry `by_automation`.
+                  carry `by_automation`. The user each array's API token
+                  belongs to counts as well: the plugin reads it from the
+                  array, so a token rotated to another user needs no
+                  change here.
 audit_lookback    seconds of audit history to replay at start-up (default 0)
 include_initial_alerts
                   emit alerts that are already open at start-up with
@@ -323,7 +326,10 @@ options:
     type: int
     default: 30
   automation_users:
-    description: User names whose audit records count as automation (list or comma-separated string).
+    description:
+      - User names whose audit records count as automation (list or comma-separated string).
+      - The user each array's API token belongs to counts as well; the
+        plugin reads it from the array (C(/admins/api-tokens)).
     type: list
     elements: str
     default: []
@@ -463,6 +469,7 @@ CONNECT_TIMEOUT = 10  # seconds to open the connection; the read timeout is an a
 AUDIT_MAX_PAGES = (
     10  # pages of audit_batch rows read per poll before reporting overflow
 )
+TOKEN_USER_RETRY_S = 600  # seconds before a failed read of the token's user is repeated
 PG_TRANSFER_ROWS = 500  # transfer rows fetched per protection group (bounds a backlog)
 POSTURE_NAMES = 20  # names listed per posture field; the counts stay complete
 USER_AGENT = "flasharray-eda/purefa_events"
@@ -741,6 +748,10 @@ class Array:
     def reset(self):
         self._client = None
 
+    def owns(self, token):
+        """Whether `token` is the API token this handle presents."""
+        return bool(token) and token == self._token
+
 
 # --------------------------------------------------------------------------
 # signal pollers: synchronous, run in a worker thread; return a list of events
@@ -840,12 +851,67 @@ def poll_alerts(arr, state, args):
     return events
 
 
+def _token_user(arr, state):
+    """The user the array's API token belongs to, or None while unknown.
+
+    /admins/api-tokens shows one token in clear, the caller's own, so the
+    user is the row whose token is the one this handle presents. The token
+    is compared inside the handle and never logged. The answer holds for
+    the life of the process (a new token means a new process); a failed
+    read is repeated after TOKEN_USER_RETRY_S, and until one succeeds
+    automation_users alone says who the automation is.
+    """
+    owns = getattr(arr, "owns", None)
+    if owns is None:
+        return None
+    cache = state.setdefault("token_user", {}).setdefault(
+        arr.name, {"at": None, "user": None, "warned": False}
+    )
+    if cache["user"] or (
+        cache["at"] is not None and time.monotonic() - cache["at"] < TOKEN_USER_RETRY_S
+    ):
+        return cache["user"]
+    cache["at"] = time.monotonic()
+    why = None
+    try:
+        rows = _items(
+            arr.client.get_admins_api_tokens(expose_api_token=True),
+            "admin API tokens",
+        )
+    except Exception as exc:  # pylint: disable=broad-except
+        # the audit poll goes on; a dead connection fails it at its own call
+        rows, why = [], type(exc).__name__
+    for row in rows:
+        if owns((row.get("api_token") or {}).get("token")):
+            cache["user"] = row.get("name")
+            break
+    if cache["user"]:
+        logger.info(
+            "purefa_events[audits]: %s: the API token belongs to %s, whose audit "
+            "records count as automation",
+            arr.name,
+            cache["user"],
+        )
+    elif not cache["warned"]:
+        cache["warned"] = True
+        logger.warning(
+            "purefa_events[audits]: %s: the user of the API token is not known (%s); "
+            "only automation_users counts as automation until it is",
+            arr.name,
+            why or "the array lists no user with this token",
+        )
+    return cache["user"]
+
+
 def poll_audits(arr, state, args):
     c = arr.client
     st = state.setdefault("audits", {}).setdefault(
         arr.name, {"cursor": None, "ids": set()}
     )
     automation = set(_as_list(args.get("automation_users")))
+    token_user = _token_user(arr, state)
+    if token_user:
+        automation.add(token_user)
     # /audits does not accept a filter on `time` (REST 2.46: "Unknown
     # attribute"), so fetch the newest records page by page and cut locally
     # at the cursor.

@@ -12,7 +12,10 @@ matters.
   environment variable and name that variable in `api_token_env`; give the
   playbooks a dedicated service account, name it in `automation_users`, and
   name its variable in the inventory's `lookup('env', ...)` (on the
-  platform, in the fleet credential). Credentials reach the plugins through
+  platform, in the fleet credential). `purefa_events` counts the user of
+  its own token as the automation without being told; the playbooks'
+  user, when it is another, is known only by that list. Credentials
+  reach the plugins through
   environment variables (`api_token_env`, `fa_url_env`) and the playbooks
   through the inventory, never through a vars file. `run.sh` loads them
   from `~/.flasharray-eda.env` (template: `env.example`); keep that file

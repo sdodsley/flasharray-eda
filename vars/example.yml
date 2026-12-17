@@ -95,8 +95,10 @@ certificate_critical_days: 7      # this close, or expired, is critical
 # --- change control (audits signal) -----------------------------------------
 # The identity the remediation playbooks authenticate as. Audit records by
 # these users are logged, never reconciled. Use a dedicated service account.
-# List the user of every array's API token: an action of the playbooks under
-# a user that is not listed is reported as a person's.
+# purefa_events adds the user of its own API token on each array by itself.
+# List that user all the same, and the playbooks' user when their token is
+# another one: the syslog source holds no token, and an action under a user
+# nobody counted is reported as a person's.
 automation_users:
   - svc-eda
 # Commands whose audit record triggers a reconcile (or a notification for the

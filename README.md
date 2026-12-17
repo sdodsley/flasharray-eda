@@ -114,7 +114,10 @@ Three things to get right on the first run:
   `lookup('env', ...)`, so no vars file holds a secret. Give the polling
   token a read-only array role; the plugin only issues GETs. The remediation
   playbooks use the inventory credential, which should be a dedicated
-  service account named in `automation_users`.
+  service account named in `automation_users`. The plugin also counts
+  the user of its own token as the automation, read from each array, so
+  a token both share is covered even when the list is out of date; the
+  syslog rulebook goes by the list alone.
 
 ## What it does
 
@@ -140,8 +143,9 @@ Gates decide what each event allows:
   and protection notifications. Config and telemetry events carry no such
   flag, so the NTP and DNS reapply and the QoS cap run inside a window
   too.
-- `automation_users` keeps the audit-driven rules (reconcile, protect-now)
-  from reacting to the automation's own changes.
+- `automation_users`, and the user of the event source's own API token,
+  keep the audit-driven rules (reconcile, protect-now) from reacting to
+  the automation's own changes.
 - Three per-site switches fall back to notify: `qos_auto_cap`,
   `activecluster_auto_prefer` and `replication_auto_replicate_now`. The
   reapply, the reconcile, the identify LED, protect-now and the DR drill

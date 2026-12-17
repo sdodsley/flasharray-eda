@@ -8,7 +8,8 @@ API 1.3.1). Standard library only.
     AO_CLIENT_ID=... AO_CLIENT_SECRET=... python tools/ao_sync.py \\
         --url https://orchestrator.example.com \\
         --aap-credential NAME --aap-integration NAME --service-account NAME \\
-        [--project NAME] [--dry-run] [--insecure] [--only FILE]... [DEFINITION...]
+        [--project NAME] [--dry-run] [--insecure] [--only FILE]... [--skip FILE]...
+        [DEFINITION...]
 
 A sync never deletes. For every definition (orchestrator/*.json unless
 files are given; --only FILE narrows what is written without changing what
@@ -25,7 +26,9 @@ description; the publish call carries the new definition), leaves it alone
 when they are equal, and publishes after a create or when the current
 version has not been published. Workflows in the project that no file
 defines are reported
-as "extra: <name>" and left alone. Nothing is written before the token,
+as "extra: <name>" and left alone. --skip FILE leaves one definition out:
+it is neither compared nor written and its workflow is no extra, which is
+how a site keeps a workflow unpublished. Nothing is written before the token,
 the project and every name have resolved; a placeholder left after
 substitution fails its definition; --dry-run validates and reports the
 decisions without writing. The service account's credentials are read from
@@ -458,21 +461,24 @@ def _expand(parser, patterns):
     return paths
 
 
-def _select(parser, paths, only):
-    """The paths --only names, by path or by file name; all when none."""
-    if not only:
-        return set(paths)
-    selected = set()
-    for wanted in only:
+def _named(parser, paths, files, option):
+    """The paths an option names, by path or by file name."""
+    named = set()
+    for wanted in files:
         matches = [
             path
             for path in paths
             if path == wanted or pathlib.Path(path).name == pathlib.Path(wanted).name
         ]
         if not matches:
-            parser.error(f"--only {wanted}: not one of the definitions")
-        selected.update(matches)
-    return selected
+            parser.error(f"{option} {wanted}: not one of the definitions")
+        named.update(matches)
+    return named
+
+
+def _select(parser, paths, only):
+    """The paths --only names; all when none."""
+    return _named(parser, paths, only, "--only") if only else set(paths)
 
 
 def main(argv=None):
@@ -523,6 +529,14 @@ def main(argv=None):
         help="write only this definition (repeatable); the others still count as defined",
     )
     parser.add_argument(
+        "--skip",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="leave this definition alone (repeatable): not compared, not written, "
+        "its workflow no extra; for a workflow the site keeps unpublished",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="validate and report the create, update and publish decisions; write nothing",
@@ -540,7 +554,8 @@ def main(argv=None):
     dry_run = args.dry_run or args.check
 
     paths = _expand(parser, args.files or [DEFAULT_PATTERN])
-    selected = _select(parser, paths, args.only)
+    skipped = _named(parser, paths, args.skip, "--skip")
+    selected = _select(parser, paths, args.only) - skipped
     client_id = os.environ.get(ENV_CLIENT_ID, "")
     client_secret = os.environ.get(ENV_CLIENT_SECRET, "")
     if not client_id or not client_secret:
@@ -598,6 +613,8 @@ def main(argv=None):
 
     done = failed = drift = 0
     for definition in definitions:
+        if definition.path in skipped:
+            print(f"{definition.path}: skipped (--skip: not compared, not written)")
         if definition.path not in selected:
             continue
         findings = []

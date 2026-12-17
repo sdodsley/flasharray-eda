@@ -630,6 +630,33 @@ def test_only_narrows_what_is_written(ao_sync, store, env, capsys):
     assert exc.value.code == 2
 
 
+def test_skip_leaves_a_definition_alone(ao_sync, store, env, capsys):
+    """A workflow the site keeps unpublished: with --skip it is neither
+    compared nor published, and it is no extra."""
+    doc = json.loads((ROOT / "orchestrator" / DRILL).read_text())
+    same = ao_sync.substitute(doc, "cred-1", "int-1", "sa-1")
+    wid = store.add_workflow(DRILL_NAME, "proj-1", same, published=False)
+    code, lines, err = run(ao_sync, capsys, store, "--skip", DRILL)
+    assert code == 0, err
+    line = f"{shown(DRILL)}: skipped (--skip: not compared, not written)"
+    assert line in lines
+    assert not [text for text in lines if text.startswith("extra: ")]
+    assert store.workflows[wid]["published_version_number"] is None
+    assert len(store.workflows) == len(DEFINITIONS)
+    # the nightly check agrees, and without the option calls it drift
+    code, lines, err = run(ao_sync, capsys, store, "--check", "--skip", DRILL)
+    assert code == 0, err
+    assert line in lines
+    assert "0 drifted" in err
+    code, lines, err = run(ao_sync, capsys, store, "--check")
+    assert code == 1
+    assert f"{shown(DRILL)}: unchanged, would publish v1" in lines
+    assert store.workflows[wid]["published_version_number"] is None
+    with pytest.raises(SystemExit) as exc:
+        run(ao_sync, capsys, store, "--skip", "no_such_file.json")
+    assert exc.value.code == 2
+
+
 def test_api_error_detail_is_printed(ao_sync, store, env, capsys):
     store.refuse_create = (422, "the project's workflow quota is used up")
     code, lines, err = run(ao_sync, capsys, store, shown(DRILL))
