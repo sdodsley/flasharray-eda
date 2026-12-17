@@ -569,7 +569,9 @@ disabled and enabled one at a time, still presented the old token and
 every poll of that array failed (400 at the login). Recreated one at a
 time through the audit tool's own recreate step, they logged in: the
 array's session record shows the logins and its next audit records
-became notify jobs. `--recreate --all` itself is unit-tested only.
+became notify jobs. `--recreate --all` ran later (2026-12-17) for a new
+decision environment image: the ten activations were deleted and created
+one at a time, each running before the next, none wrong.
 The new token belonged to another user, who was not in
 `automation_users`: the nightly drill's volume destroy and eradicate were
 reported as a person's destructive commands (two warnings a night, held
@@ -583,8 +585,10 @@ the working tree, given an empty `automation_users`, replayed 36 hours
 of both arrays' audit logs. It read each token's user from its array
 once (two different users), and every record of the nightly drill on the
 array whose token had been rotated carried `by_automation` true. The
-lab's activations run an image built before this change, so the rules
-there still went by the list.
+plugin installed in the rebuilt decision environment image did the same
+in a throwaway container of that image, and the ten activations were
+recreated on it. Their rules were not run with a user missing from the
+list: the lab's list names both users.
 
 A workflow kept unpublished (2026-12-17). The lab ran the nightly drill
 twice, from the controller's schedule and from the orchestrator's.

@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.6.2 (2026-12-17)
+
+The event source knows the automation by its own token. `purefa_events`
+reads the user of the API token it presents and counts that user's
+audit records as the automation's, so a token rotated to another user
+no longer makes the playbooks' own commands look like a person's. The
+release also carries the tools for a rotated token and for an
+orchestrator workflow a site keeps unpublished.
+
+Upgrading from 0.6.1: sync both platform projects and update the tree
+the tools run from. The plugin changed, so rebuild or pull the decision
+environment image and recreate the activations with
+`tools/activation_audit.py --recreate --all`. No variable changed, and
+an activation left on the old image keeps working by
+`automation_users`. A Prometheus that scrapes an array with managed
+directories takes `scrape_timeout: 30s` from the example file.
 
 - `prometheus/prometheus.example.yml` sets `scrape_timeout: 30s`. On an
   array with managed directories the exporter's directories part takes
